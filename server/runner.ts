@@ -24,6 +24,8 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
 
   private child: ChildProcess | null = null
   private count = 0
+  /** The last line of earlier runs, so an old problem is not blamed for a new one */
+  private before = 0
   private stuckTimer: NodeJS.Timeout | undefined
   private forced = false
   private stuckAfterMs: number
@@ -53,6 +55,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   start(java: string, args: string[], cwd: string) {
     if (this.child) throw new UserError('This server is already on.', 409)
     this.forced = false
+    this.before = this.count
     // Outside Windows, Java needs a UTF-8 language setting to open folders with non-English names
     const env = process.platform === 'win32' ? process.env : { ...process.env, LC_ALL: 'C.UTF-8' }
     const child = spawn(java, args, { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -103,7 +106,18 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
 
   /** Common reasons a server does not start, in plain words */
   private explain(): string | null {
-    const recent = this.lines.slice(-200).map((l) => l.text).join('\n')
+    const lines = this.lines.filter((l) => l.n > this.before)
+    // Forge writes: Mod §ewaystones§r requires §6balm§r §o7.3.28 or above§r
+    const needs = lines.flatMap(({ text }) => {
+      const m = /\bMod (\S+) requires (\S+)\s*(.*)$/.exec(text.replace(/§./g, ''))
+      return m ? [`${m[1]} needs ${m[2]}${m[3] ? ` (${m[3].trim()})` : ''}`] : []
+    })
+    if (needs.length) return `Some mods are missing something they need: ${[...new Set(needs)].slice(0, 8).join(', ')}. Add it under Mods, or turn off the mod that needs it.`
+    const text = lines.map((l) => l.text).join('\n')
+    const broken = [...new Set([...text.matchAll(/Failed to create mod instance\. ModID: ([^\s,]+)/g)].map((m) => m[1]))].join(', ')
+    if (broken && /for invalid dist DEDICATED_SERVER/.test(text)) return `This mod works only in the players’ own game, not on a server: ${broken}. Turn it off under Mods.`
+    if (broken) return `This mod could not be loaded: ${broken}. Turn it off under Mods, or try another version of it.`
+    const recent = lines.slice(-200).map((l) => l.text).join('\n')
     if (/You need to agree to the EULA/i.test(recent)) return 'The Minecraft EULA has not been accepted for this server.'
     if (/FAILED TO BIND TO PORT|Address already in use/i.test(recent)) return 'Another program is using this server’s port.'
     if (/UnsupportedClassVersionError/.test(recent)) return 'This server needs a newer Java version.'

@@ -1,4 +1,4 @@
-import type { Machine, NewServer, ServerInfo, ServerType, Session } from '../../shared/types.ts'
+import type { Machine, ModAdded, ModInfo, NewServer, ServerInfo, ServerType, Session } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -24,6 +24,21 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
   return data as T
 }
 
+/** fetch cannot report how much was sent, so files go through the older request type */
+function sendFile<T>(url: string, file: File, onPercent: (percent: number) => void): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const req = new XMLHttpRequest()
+    req.open('PUT', url)
+    req.setRequestHeader('Content-Type', 'application/octet-stream')
+    req.responseType = 'json'
+    req.upload.onprogress = (e) => e.lengthComputable && onPercent(Math.floor((e.loaded / e.total) * 100))
+    req.onload = () =>
+      req.status < 300 ? resolve(req.response as T) : reject(new ApiError(req.response?.message ?? 'The panel could not take this file.', req.status))
+    req.onerror = () => reject(new ApiError('The connection was lost while sending. Try again.', 0))
+    req.send(file)
+  })
+}
+
 export const api = {
   session: () => call<Session>('GET', '/api/session'),
   setup: (b: { password: string; folder: string }) => call('POST', '/api/setup', b),
@@ -35,5 +50,9 @@ export const api = {
   update: (id: string, b: { name?: string; minRam?: number; maxRam?: number }) => call<ServerInfo>('PATCH', `/api/servers/${id}`, b),
   remove: (id: string) => call('DELETE', `/api/servers/${id}`),
   act: (id: string, action: 'start' | 'stop' | 'restart' | 'kill' | 'retry') => call('POST', `/api/servers/${id}/${action}`),
+  mods: (id: string) => call<ModInfo[]>('GET', `/api/servers/${id}/mods`),
+  addMod: (id: string, file: File, onPercent: (percent: number) => void) =>
+    sendFile<ModAdded>(`/api/servers/${id}/mods/${encodeURIComponent(file.name)}`, file, onPercent),
+  setMod: (id: string, file: string, on: boolean) => call<{ turnedOff: string[] }>('PATCH', `/api/servers/${id}/mods/${encodeURIComponent(file)}`, { on }),
   command: (id: string, command: string) => call('POST', `/api/servers/${id}/command`, { command }),
 }

@@ -15,7 +15,8 @@ public class FakeServer {
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(Path.of("server.properties"))) { p.load(in); }
         log("Starting minecraft server version test");
-        ServerSocket socket = new ServerSocket(Integer.parseInt(p.getProperty("server-port")));
+        // Only this computer can connect, so Windows Firewall does not ask about the tests' temporary Java every time
+        ServerSocket socket = new ServerSocket(Integer.parseInt(p.getProperty("server-port")), 50, InetAddress.getLoopbackAddress());
         log("Preparing level \"world\"");
         for (int i = 0; i <= 100; i += 50) { log("Preparing spawn area: " + i + "%"); Thread.sleep(80); }
         if (Files.exists(Path.of("fail-start"))) { log("java.lang.OutOfMemoryError: Java heap space"); System.exit(1); }

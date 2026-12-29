@@ -12,12 +12,16 @@ The plan for the rest is in [CLAUDE.md](CLAUDE.md).
 3. The setup page opens. Choose a password and a folder for the servers, such as `D:\minecraft`.
 4. On your PC or phone, open the address shown in the window, such as `http://192.168.1.50:3000`.
 
-If Windows Firewall asks, allow **Node.js** and **Java** on **private** networks.
+If Windows Firewall asks, allow **Node.js** and **Java** on **private** networks. It asks once for each Java version the panel installs.
 
-## Add mods to a Forge server
+## Add mods
 
-Until mods can be dragged onto the page, stop the server and copy the `.jar` files into the `mods` folder inside the server's folder
-(shown under Settings). The folder appears after the first start. Everyone who joins needs the same Forge version and mods.
+1. Stop the server and open its **Mods** tab (**Plugins** on Paper).
+2. Drop the `.jar` files on the page, or press **Choose files**. Files made for another loader are refused, with the reason.
+3. Press **Play**. If a mod needs another one that is missing, the page says which.
+
+The On/Off button keeps a mod but stops the game from loading it. Turning off a mod that adds blocks or items removes them from the world
+for good, and there are no backups yet. Everyone who joins needs the same loader version and most of the same mods.
 
 ## Close it
 

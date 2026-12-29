@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Keyb
 import type { LogLine, Machine, ServerInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { useConsole } from './live.ts'
+import { ModsTab } from './ModsTab.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
 
 export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', forge: 'Forge' }
@@ -141,7 +142,7 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
 }
 
 export function ServerPage({ server, machine }: { server: ServerInfo; machine?: Machine }) {
-  const [tab, setTab] = useState<'Console' | 'Settings'>('Console')
+  const [tab, setTab] = useState<'Console' | 'Mods' | 'Settings'>('Console')
   const [sure, setSure] = useState(false)
   const act = useMutation({ mutationFn: (a: Parameters<typeof api.act>[1]) => api.act(server.id, a) })
   const remove = useMutation({ mutationFn: () => api.remove(server.id) })
@@ -197,14 +198,14 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
       {status !== 'failed' && status !== 'installing' && (
         <>
           <div className="mt-5 flex gap-1 border-b-2 border-raised px-5 md:px-10">
-            {(['Console', 'Settings'] as const).map((t) => (
+            {(['Console', 'Mods', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
               <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={`min-h-12 px-5 font-semibold ${tab === t ? 'bg-raised' : 'text-dim'}`}>
-                {t}
+                {t === 'Mods' && server.type === 'paper' ? 'Plugins' : t}
               </button>
             ))}
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-5 py-6 md:px-10">
-            {tab === 'Console' ? <Console server={server} /> : <Settings server={server} machine={machine} />}
+            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : <Settings server={server} machine={machine} />}
           </div>
         </>
       )}

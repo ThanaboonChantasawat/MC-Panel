@@ -11,6 +11,7 @@ import { messageOf, UserError } from './errors.ts'
 import { checkRoot, freeFolder, lanAddresses, portFree, readPort, writeProperties } from './files.ts'
 import { runInstaller } from './installer.ts'
 import { JavaStore } from './java.ts'
+import { Mods } from './mods.ts'
 import { Runner, type RunnerOptions } from './runner.ts'
 import { Sources, type Urls } from './sources.ts'
 
@@ -21,6 +22,7 @@ interface Entry {
   row: ServerRow
   runner: Runner
   install: { phase: string; progress: number } | null
+  mods: Mods | null
   /** True from the moment Play is pressed until Java exists, so two presses cannot start it twice */
   preparing: boolean
 }
@@ -80,7 +82,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   }
 
   private track(row: ServerRow): Entry {
-    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, preparing: false }
+    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, mods: null, preparing: false }
     this.entries.set(row.id, entry)
     let wasRunning = false
     entry.runner.on('change', () => {
@@ -122,6 +124,15 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   }
   runner(id: string): Runner {
     return this.entry(id).runner
+  }
+
+  mods(id: string): Mods {
+    const entry = this.entry(id)
+    entry.mods ??= new Mods(entry.row.type, entry.row.folder, () => {
+      if (entry.row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
+      if (entry.runner.alive || entry.preparing) throw new UserError('Stop the server first. It keeps these files open while it is on.', 409)
+    })
+    return entry.mods
   }
 
   async create(input: NewServer): Promise<ServerInfo> {

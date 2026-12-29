@@ -54,3 +54,25 @@ export interface NewServer {
   seed?: string
   eula: boolean
 }
+
+export interface ModInfo {
+  /** The name on disk, which ends in .disabled while the mod is off */
+  file: string
+  name: string
+  version: string | null
+  on: boolean
+  size: number
+  /** Made only for the players' own game, not for servers */
+  clientOnly: boolean
+  /** Set when it belongs to another kind of server and will not load here */
+  madeFor: string | null
+}
+
+export interface ModAdded {
+  name: string
+  /** Other versions of the same mod that were turned off to make room */
+  turnedOff: string[]
+  /** The file does not say what it is. It may be a library */
+  unknown: boolean
+  clientOnly: boolean
+}

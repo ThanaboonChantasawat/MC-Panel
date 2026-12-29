@@ -16,6 +16,8 @@ Phase 1 is written. Forge was moved up from Phase 2 at the owner's request, and 
 The automated tests use stand-ins for the download sites and for the Minecraft server, and also run on Windows.
 Tried for real on 29 December 2026 on the owner's Windows 11 PC (32 GB, not the laptop): Forge 1.18.2, 1.20.1, 1.21.1 and 26.4.1, and
 Paper 1.21.1. Each was installed, started, sent a Thai chat line, stopped and started again, in a folder with Thai letters and a space.
+Dragging mods onto the page (Phase 2) was tried the same day with real mods on Forge 1.20.1 and 1.21.1, and LuckPerms on Paper 1.21.1.
+Forge silently skips a Fabric jar, so the panel refuses wrong-loader files itself. Mods can only be changed while the server is off.
 **Not tried yet:** Vanilla and Fabric for real, a player joining from another computer, the laptop itself, `start.bat`,
 and closing its window with Ctrl+C or X while a server is on.
 **Known gap:** a download that crawls but never fully stops does not time out and cannot be cancelled. Trying IPv6 first avoids the one
@@ -68,7 +70,7 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 ### Phase 2: Drag and drop, and backups
 
 - [ ] Drag a Server Pack (.zip) from the PC onto the page and unpack it as a new server
-- [ ] Drag .jar files onto the page to install mods/plugins; enable/disable each one
+- [x] Drag .jar files onto the page to install mods/plugins; enable/disable each one (`server/mods.ts`)
 - [ ] Datapacks: drag a .zip, turn on/off, change the order (see below). Modrinth search comes in Phase 3
 - [x] Forge (the panel runs the installer)
 - [ ] NeoForge, the same way as Forge (`server/installer.ts`)

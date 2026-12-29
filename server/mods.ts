@@ -1,0 +1,217 @@
+import { randomUUID } from 'node:crypto'
+import { createWriteStream, existsSync } from 'node:fs'
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
+import path from 'node:path'
+import { Transform, type Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import type { ModAdded, ModInfo, ServerType } from '../shared/types.ts'
+import { UserError } from './errors.ts'
+import { readZipTexts } from './zip.ts'
+
+export const MAX_MOD_BYTES = 512 * 1024 * 1024
+const OFF = '.disabled'
+
+type Kind = 'forge' | 'neoforge' | 'fabric' | 'quilt' | 'plugin'
+const KIND_NAMES: Record<Kind, string> = { forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric', quilt: 'Quilt', plugin: 'Paper' }
+
+/** Where each server type looks for add-ons, and which kind it can load */
+const PLACES: Record<ServerType, { folder: 'mods' | 'plugins'; kind: Kind } | null> = {
+  vanilla: null,
+  paper: { folder: 'plugins', kind: 'plugin' },
+  fabric: { folder: 'mods', kind: 'fabric' },
+  forge: { folder: 'mods', kind: 'forge' },
+}
+
+export interface JarFacts {
+  ids: string[]
+  name: string | null
+  version: string | null
+  kinds: Kind[]
+  clientOnly: boolean
+}
+
+const MANIFEST = 'META-INF/MANIFEST.MF'
+const FILES: Record<string, Kind> = {
+  'META-INF/mods.toml': 'forge',
+  'META-INF/neoforge.mods.toml': 'neoforge',
+  'fabric.mod.json': 'fabric',
+  'quilt.mod.json': 'quilt',
+  'plugin.yml': 'plugin',
+  'paper-plugin.yml': 'plugin',
+}
+
+const tomlText = (part: string, key: string) => {
+  const m = new RegExp(`^\\s*${key}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, 'm').exec(part)
+  return m?.[1] ?? m?.[2] ?? null
+}
+const yamlText = (text: string, key: string) =>
+  new RegExp(`^${key}:\\s*(.+?)\\s*$`, 'm').exec(text)?.[1]?.replace(/^(['"])(.*)\1$/, '$2') ?? null
+
+/** Reads what a jar says about itself. Anything it does not say stays null or empty */
+export async function inspectJar(file: string): Promise<JarFacts> {
+  const texts = await readZipTexts(file, [MANIFEST, ...Object.keys(FILES)])
+  const facts: JarFacts = { ids: [], name: null, version: null, kinds: [], clientOnly: false }
+  for (const [name, kind] of Object.entries(FILES)) {
+    const text = texts.get(name)
+    if (text === undefined) continue
+    if (!facts.kinds.includes(kind)) facts.kinds.push(kind)
+    if (name.endsWith('.toml')) {
+      for (const part of text.split(/^\s*(?=\[)/m).filter((p) => /^\[\[\s*mods\s*\]\]/.test(p))) {
+        const id = tomlText(part, 'modId')
+        if (id) facts.ids.push(id)
+        facts.name ??= tomlText(part, 'displayName')
+        facts.version ??= tomlText(part, 'version')
+      }
+      if (/^\s*clientSideOnly\s*=\s*true/m.test(text)) facts.clientOnly = true
+    } else if (name === 'fabric.mod.json') {
+      try {
+        // Some mods have bare line breaks inside their texts, which strict JSON does not allow
+        const json = JSON.parse(text.replace(/[\x00-\x1f]+/g, ' '))
+        if (typeof json.id === 'string') facts.ids.push(json.id)
+        if (typeof json.name === 'string') facts.name ??= json.name
+        if (typeof json.version === 'string') facts.version ??= json.version
+        if (json.environment === 'client') facts.clientOnly = true
+      } catch {}
+    } else if (kind === 'plugin') {
+      const id = yamlText(text, 'name')
+      if (id) facts.ids.push(id.toLowerCase())
+      facts.name ??= id
+      facts.version ??= yamlText(text, 'version')
+    }
+  }
+  if (facts.version?.includes('${')) facts.version = /^Implementation-Version:\s*(.+?)\s*$/m.exec(texts.get(MANIFEST) ?? '')?.[1] ?? null
+  facts.ids = [...new Set(facts.ids)]
+  return facts
+}
+
+const NOTHING: JarFacts = { ids: [], name: null, version: null, kinds: [], clientOnly: false }
+const isOn = (file: string) => !file.toLowerCase().endsWith(OFF)
+const jarName = (file: string) => (isOn(file) ? file : file.slice(0, -OFF.length))
+const titleOf = (facts: JarFacts, file: string) => (facts.name ?? jarName(file).replace(/\.jar$/i, '')).slice(0, 100)
+
+function checkName(name: string) {
+  const bad = /[\\/:*?"<>|\x00-\x1f]/.test(name) || name.startsWith('.') || name.length > 180 || /^(con|prn|aux|nul|com\d|lpt\d)\./i.test(name)
+  if (bad) throw new UserError('That file name cannot be used. Rename the file and try again.')
+  if (/\.zip$/i.test(name)) throw new UserError('This is a .zip. Only .jar files can be added here for now.')
+  if (!/\.jar$/i.test(name)) throw new UserError('Only .jar files can be added here.')
+}
+
+/** The mods or plugins of one server. Turning one off adds .disabled to its name, so the game skips it */
+export class Mods {
+  readonly place: { folder: 'mods' | 'plugins'; kind: Kind }
+  private dir: string
+  /** Throws when files may not be changed now, because a running server has them open */
+  private guard: () => void
+  private cache = new Map<string, { stamp: string; facts: JarFacts }>()
+
+  constructor(type: ServerType, folder: string, guard: () => void) {
+    const place = PLACES[type]
+    if (!place) throw new UserError('A Vanilla server cannot load mods. Make a Forge or Fabric server instead.', 409)
+    this.place = place
+    this.dir = path.join(folder, place.folder)
+    this.guard = guard
+  }
+
+  private async facts(file: string): Promise<{ facts: JarFacts; size: number }> {
+    const full = path.join(this.dir, file)
+    const s = await stat(full)
+    const stamp = `${s.size} ${s.mtimeMs}`
+    const hit = this.cache.get(jarName(file))
+    if (hit?.stamp === stamp) return { facts: hit.facts, size: s.size }
+    // A jar that cannot be read still shows up, under its file name
+    const facts = await inspectJar(full).catch(() => NOTHING)
+    this.cache.set(jarName(file), { stamp, facts })
+    return { facts, size: s.size }
+  }
+
+  private async files(): Promise<string[]> {
+    const all = await readdir(this.dir, { withFileTypes: true }).catch(() => [])
+    return all.filter((f) => f.isFile() && /\.jar(\.disabled)?$/i.test(f.name)).map((f) => f.name)
+  }
+
+  private async all(): Promise<(ModInfo & { ids: string[] })[]> {
+    const list = await Promise.all(
+      (await this.files()).map(async (file) => {
+        const { facts, size } = await this.facts(file)
+        const wrong = facts.kinds.length > 0 && !facts.kinds.includes(this.place.kind)
+        return {
+          file, name: titleOf(facts, file), version: facts.version, on: isOn(file), size, ids: facts.ids,
+          clientOnly: facts.clientOnly, madeFor: wrong ? facts.kinds.map((k) => KIND_NAMES[k]).join(' or ') : null,
+        }
+      }),
+    )
+    return list.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
+  }
+
+  async list(): Promise<ModInfo[]> {
+    return (await this.all()).map(({ ids: _, ...m }) => m)
+  }
+
+  /** The game refuses to start with two copies of one mod, so the others are turned off. Returns their names */
+  private async turnOffTwins(file: string, ids: string[]): Promise<string[]> {
+    const twins = (await this.all()).filter((m) => m.on && m.file !== file && m.ids.some((id) => ids.includes(id)))
+    for (const t of twins) await this.move(t.file, `${t.file}${OFF}`)
+    return twins.map((t) => (t.version ? `${t.name} ${t.version}` : t.name))
+  }
+
+  private async move(from: string, to: string) {
+    if (existsSync(path.join(this.dir, to))) throw new UserError(`There is already a file named ${to}. Move one of them away first.`, 409)
+    this.guard()
+    try {
+      await rename(path.join(this.dir, from), path.join(this.dir, to))
+    } catch {
+      throw new UserError(`${jarName(from)} is in use by another program. Close it and try again.`, 409)
+    }
+  }
+
+  async add(name: string, body: Readable, limit = MAX_MOD_BYTES): Promise<ModAdded> {
+    checkName(name)
+    this.guard()
+    const same = (await this.files()).find((f) => jarName(f).toLowerCase() === name.toLowerCase())
+    if (same) throw new UserError(isOn(same) ? `${name} is already here.` : `${name} is already here, but turned off. Turn it on in the list.`, 409)
+
+    const part = `.${randomUUID()}.part`
+    const temp = path.join(this.dir, part)
+    try {
+      await mkdir(this.dir, { recursive: true })
+      let size = 0
+      const count = new Transform({
+        transform(chunk: Buffer, _enc, next) {
+          size += chunk.length
+          next(size > limit ? new UserError(`This file is larger than ${Math.round(limit / 1024 ** 2)} MB, so it was not added.`, 413) : null, chunk)
+        },
+      })
+      await pipeline(body, count, createWriteStream(temp))
+      const facts = await inspectJar(temp).catch(() => {
+        throw new UserError(`${name} is damaged or is not a real .jar. Download it again.`)
+      })
+      if (facts.kinds.length && !facts.kinds.includes(this.place.kind)) {
+        const made = facts.kinds.map((k) => KIND_NAMES[k]).join(' or ')
+        throw new UserError(`${titleOf(facts, name)} is made for ${made}, not ${KIND_NAMES[this.place.kind]}. Look for a ${KIND_NAMES[this.place.kind]} version.`)
+      }
+      const turnedOff = await this.turnOffTwins(name, facts.ids)
+      await this.move(part, name)
+      return { name: titleOf(facts, name), turnedOff, unknown: facts.kinds.length === 0, clientOnly: facts.clientOnly }
+    } catch (e) {
+      await rm(temp, { force: true })
+      if ((e as NodeJS.ErrnoException).code === 'ENOSPC') throw new UserError('The disk is full. Free up some space and try again.', 507)
+      if ((e as NodeJS.ErrnoException).code === 'ERR_STREAM_PREMATURE_CLOSE') throw new UserError('The upload was cut off. Try again.')
+      throw e
+    }
+  }
+
+  async set(file: string, on: boolean): Promise<{ turnedOff: string[] }> {
+    this.guard()
+    // Matched against the folder's own list, so a made-up name can never reach another folder
+    if (!(await this.files()).includes(file)) throw new UserError('That file is no longer there. Reload the page.', 404)
+    if (isOn(file) === on) return { turnedOff: [] }
+    if (!on) {
+      await this.move(file, `${file}${OFF}`)
+      return { turnedOff: [] }
+    }
+    const { facts } = await this.facts(file)
+    const turnedOff = await this.turnOffTwins(file, facts.ids)
+    await this.move(file, jarName(file))
+    return { turnedOff }
+  }
+}

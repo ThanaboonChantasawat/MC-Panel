@@ -2,12 +2,16 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
+import { Readable } from 'node:stream'
 import { after, before, describe, test } from 'node:test'
-import type { LogLine, ServerInfo } from '../shared/types.ts'
+import type { LogLine, ModInfo, ServerInfo } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
+import { UserError } from '../server/errors.ts'
 import { encodeProperty, folderName } from '../server/files.ts'
+import { Mods } from '../server/mods.ts'
+import { Runner } from '../server/runner.ts'
 import { compareVersions, guessJava } from '../server/sources.ts'
-import { canRun, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
+import { canRun, fakeJar, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
 
 type Panel = Awaited<ReturnType<typeof buildApp>>
 const PASSWORD = 'correct horse'
@@ -67,6 +71,100 @@ describe('small parts', () => {
   test('versions sort as numbers', () => {
     assert.deepEqual(['1.21.1', '26.4.1', '1.21.11', '26.2'].sort(compareVersions), ['1.21.1', '1.21.11', '26.2', '26.4.1'])
     assert.deepEqual(['1.18.2', '1.20.4', '1.20.5', '1.21.11', '26.1'].map(guessJava), [17, 17, 21, 21, 25])
+  })
+})
+
+describe('mods', { skip: !canRun && 'needs a JDK' }, () => {
+  const forgeMod = (id: string, name: string, version: string) =>
+    fakeJar({ 'META-INF/mods.toml': `modLoader="javafml" #mandatory\n[[mods]] #mandatory\nmodId="${id}" #id\nversion='${version}'\ndisplayName = "${name}"\n[[dependencies.${id}]]\n  modId="forge"\n` })
+  let running = false
+  const setUp = (type: 'forge' | 'fabric' | 'paper' = 'forge') => {
+    const folder = tempDir('mods')
+    const mods = new Mods(type, folder, () => {
+      if (running) throw new Error('is on')
+    })
+    return { mods, dir: path.join(folder, mods.place.folder), put: (name: string, b: Buffer, limit?: number) => mods.add(name, Readable.from([b]), limit) }
+  }
+
+  test('a mod is added, named from its own file, and turned off and on', async () => {
+    const { mods, dir, put } = setUp()
+    assert.deepEqual(await mods.list(), [])
+    await put('jei-1.20.1+[forge] ไทย.jar', forgeMod('jei', "Just Enough Items' ", '15.2'))
+    const [m] = await mods.list()
+    assert.deepEqual([m!.name, m!.version, m!.on, m!.madeFor], ["Just Enough Items' ", '15.2', true, null])
+    await mods.set(m!.file, false)
+    assert.deepEqual(readdirSync(dir), ['jei-1.20.1+[forge] ไทย.jar.disabled'])
+    assert.equal((await mods.list())[0]!.on, false)
+    await mods.set('jei-1.20.1+[forge] ไทย.jar.disabled', true)
+    assert.deepEqual(readdirSync(dir), ['jei-1.20.1+[forge] ไทย.jar'])
+  })
+
+  test('a version left to the manifest is filled in', async () => {
+    const { mods, put } = setUp()
+    await put('a.jar', fakeJar({ 'META-INF/MANIFEST.MF': 'Implementation-Version: 6.0.1\n', 'META-INF/mods.toml': '[[mods]]\nmodId="a"\nversion="${file.jarVersion}"\n' }))
+    assert.equal((await mods.list())[0]!.version, '6.0.1')
+  })
+
+  test('only one version of a mod stays on', async () => {
+    const { mods, put } = setUp()
+    await put('jei-1.jar', forgeMod('jei', 'JEI', '1'))
+    assert.deepEqual((await put('jei-2.jar', forgeMod('jei', 'JEI', '2'))).turnedOff, ['JEI 1'])
+    assert.deepEqual((await mods.set('jei-1.jar.disabled', true)).turnedOff, ['JEI 2'])
+    assert.deepEqual((await mods.list()).filter((m) => m.on).map((m) => m.version), ['1'])
+    await assert.rejects(put('JEI-2.jar', forgeMod('jei', 'JEI', '2')), /already here, but turned off/)
+  })
+
+  test('files made for something else are refused with the reason, and nothing is left behind', async () => {
+    const { dir, put } = setUp()
+    await assert.rejects(put('l.jar', fakeJar({ 'fabric.mod.json': '{"id":"lithium","name":"Lithium","version":"1"}' })), /Lithium is made for Fabric, not Forge/)
+    await assert.rejects(put('n.jar', fakeJar({ 'META-INF/neoforge.mods.toml': '[[mods]]\nmodId="n"\n' })), /made for NeoForge/)
+    await assert.rejects(put('bad.jar', Buffer.from('not a zip')), /damaged/)
+    await assert.rejects(put('big.jar', Buffer.alloc(2 * 1024 ** 2), 1024 ** 2), /larger than 1 MB/)
+    const cut = Readable.from((async function* () { yield Buffer.from('PK'); throw Object.assign(new Error('gone'), { code: 'ERR_STREAM_PREMATURE_CLOSE' }) })())
+    await assert.rejects(setUp().mods.add('cut.jar', cut), /cut off/)
+    assert.deepEqual(readdirSync(dir), [])
+    // Works on both, and a library that says nothing about itself
+    await put('both.jar', fakeJar({ 'fabric.mod.json': '{"id":"b"}', 'META-INF/mods.toml': '[[mods]]\nmodId="b"\n' }))
+    assert.equal((await put('lib.jar', fakeJar({ 'a.txt': '' }))).unknown, true)
+  })
+
+  test('names that could reach other folders are refused', async () => {
+    const { mods, put } = setUp()
+    const jar = fakeJar({ 'a.txt': '' })
+    for (const name of ['../a.jar', 'a/b.jar', 'a\\b.jar', 'C:a.jar', 'con.jar', '.jar', 'a.exe', 'a.jar\n', 'pack.zip']) await assert.rejects(put(name, jar), UserError, name)
+    await assert.rejects(mods.set('../../server.properties', false), /no longer there/)
+  })
+
+  test('a file copied in by hand for another loader is pointed out', async () => {
+    const { mods, dir, put } = setUp('fabric')
+    await put('ok.jar', fakeJar({ 'fabric.mod.json': '{"id":"ok","environment":"client","description":"two\nlines"}' }))
+    writeFileSync(path.join(dir, 'wrong.jar'), forgeMod('w', 'Wrong', '1'))
+    writeFileSync(path.join(dir, 'broken.jar'), 'x')
+    const list = await mods.list()
+    assert.deepEqual(list.map((m) => [m.name, m.madeFor, m.clientOnly]), [['broken', null, false], ['ok', null, true], ['Wrong', 'Forge', false]])
+  })
+
+  test('nothing changes while the server is on', async () => {
+    const { mods, dir, put } = setUp('paper')
+    await put('p.jar', fakeJar({ 'plugin.yml': "name: LuckPerms\nversion: '5.5'\n" }))
+    assert.deepEqual((await mods.list()).map((m) => [m.name, m.version]), [['LuckPerms', '5.5']])
+    running = true
+    await assert.rejects(mods.set('p.jar', false), /is on/)
+    await assert.rejects(put('q.jar', fakeJar({ 'a.txt': '' })), /is on/)
+    running = false
+    assert.deepEqual(readdirSync(dir), ['p.jar'])
+  })
+
+  test('missing mods are named in plain words', () => {
+    const r = new Runner()
+    r.say('\tMod §ewaystones§r requires §6balm§r §o7.3.28 or above§r', 'out')
+    r.say('\tFailure message: Mod waystones requires balm 7.3.28 or above', 'out')
+    assert.match((r as any).explain(), /need: waystones needs balm \(7\.3\.28 or above\)\. Add/)
+    const c = new Runner()
+    c.say('[x/ERROR]: Failed to create mod instance. ModID: oculus, class net.irisshaders.iris.Iris', 'out')
+    assert.match((c as any).explain(), /could not be loaded: oculus/)
+    c.say('java.lang.RuntimeException: Attempted to load class a/Screen for invalid dist DEDICATED_SERVER', 'out')
+    assert.match((c as any).explain(), /own game, not on a server: oculus/)
   })
 })
 
@@ -227,9 +325,22 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.equal(ready.problem, null)
     assert.ok(web.hits.some((h) => h.includes('1.21.1-52.1.0')), 'the recommended build is used')
     assert.ok(!readdirSync(s.folder).some((f) => f.endsWith('-installer.jar')), 'the installer is cleaned up')
+    const put = (name: string, headers = {}) =>
+      fetch(`${p.client.base}/api/servers/${s.id}/mods/${encodeURIComponent(name)}`, {
+        method: 'PUT', body: new Uint8Array(jar), headers: { 'Content-Type': 'application/octet-stream', cookie: p.client.cookie, ...headers },
+      })
+    const jar = fakeJar({ 'META-INF/mods.toml': '[[mods]]\nmodId="a"\n', big: 'x'.repeat(200_000) + Math.random() })
+    assert.equal((await put('a b+.jar')).status, 200)
+    assert.equal((await put('a b+.jar')).status, 409)
+    assert.equal((await put('../x.jar')).status, 400)
+    assert.equal((await put('c.jar', { cookie: '' })).status, 401)
+    assert.equal((await put('c.jar', { origin: 'https://evil.example' })).status, 403)
+    assert.deepEqual(((await p.client.call('GET', `/api/servers/${s.id}/mods`)).body as ModInfo[]).map((m) => m.file), ['a b+.jar'])
     await small(s.id)
     await act(s.id, 'start')
     await p.client.waitFor(s.id, 'running')
+    assert.equal((await put('late.jar')).status, 409)
+    assert.equal((await p.client.call('PATCH', `/api/servers/${s.id}/mods/${encodeURIComponent('a b+.jar')}`, { on: false })).status, 409)
     await say(s.id, 'memory')
     await until('the memory limit', () => lines(s.id).some((l) => l.includes('Max 1G')))
     await act(s.id, 'stop')
@@ -285,7 +396,12 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     writeFileSync(path.join(paper.folder, 'fail-start'), '')
     await act(paper.id, 'start')
     await until('the reason', async () => /ran out of memory/.test((await p.client.server(paper.id)).problem ?? ''))
-    ;(await import('node:fs')).rmSync(path.join(paper.folder, 'fail-start'))
+    rmSync(path.join(paper.folder, 'fail-start'))
+    // The next problem must not be blamed on the one above
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    await say(paper.id, 'crash')
+    assert.match((await p.client.waitFor(paper.id, 'stopped')).problem!, /closed by itself \(code 3\)/)
   })
 
   test('a server that ignores stop can be force stopped', async () => {

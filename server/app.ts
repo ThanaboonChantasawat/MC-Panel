@@ -3,11 +3,13 @@ import statics from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
+import type { Readable } from 'node:stream'
 import { SERVER_TYPES, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
 import { Auth, COOKIE, isLocal, SESSION_DAYS } from './auth.ts'
 import { Db } from './db.ts'
 import { UserError } from './errors.ts'
 import { Manager } from './manager.ts'
+import { MAX_MOD_BYTES } from './mods.ts'
 import type { RunnerOptions } from './runner.ts'
 import type { Urls } from './sources.ts'
 
@@ -31,6 +33,8 @@ export async function buildApp(options: AppOptions) {
   // Close open live streams at once when the panel stops, instead of waiting for browsers to leave
   const app = Fastify({ logger: false, forceCloseConnections: true, bodyLimit: 64 * 1024 })
   await app.register(cookie)
+  // Files are written to disk as they arrive, never held in memory
+  app.addContentTypeParser('application/octet-stream', (_req, stream, done) => done(null, stream))
 
   app.setErrorHandler((error: Error & { validation?: unknown; statusCode?: number }, _req, reply) => {
     if (error instanceof UserError) return reply.code(error.status).send({ message: error.message })
@@ -147,6 +151,25 @@ export async function buildApp(options: AppOptions) {
     else runner.send(command)
     return { ok: true }
   })
+
+  // Mods and plugins
+
+  app.get<ById>('/api/servers/:id/mods', async (req) => manager.mods(req.params.id).list())
+
+  type ByFile = { Params: { id: string; file: string } }
+  app.put<ByFile>('/api/servers/:id/mods/:file', { bodyLimit: MAX_MOD_BYTES }, async (req) => {
+    if (req.headers['content-type'] !== 'application/octet-stream') throw new UserError('Send the file itself.', 415)
+    try {
+      return await manager.mods(req.params.id).add(req.params.file, req.body as Readable)
+    } catch (e) {
+      // Take in the rest of the file, or the browser reports a broken connection instead of the reason
+      req.raw.resume()
+      throw e
+    }
+  })
+  app.patch<ByFile & { Body: { on: boolean } }>('/api/servers/:id/mods/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
+    manager.mods(req.params.id).set(req.params.file, req.body.on),
+  )
 
   // Live updates
 

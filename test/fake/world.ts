@@ -1,12 +1,19 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 
-export const tempDir = (name: string) => mkdtempSync(path.join(os.tmpdir(), `mc-panel-${name}-`))
+// Everything goes in one folder that is removed when the tests end
+const TEMP = mkdtempSync(path.join(os.tmpdir(), 'mc-panel-test-'))
+process.on('exit', () => {
+  try {
+    rmSync(TEMP, { recursive: true, force: true, maxRetries: 5 })
+  } catch {}
+})
+export const tempDir = (name: string) => mkdtempSync(path.join(TEMP, `${name}-`))
 
 const WINDOWS = process.platform === 'win32'
 
@@ -34,6 +41,18 @@ export interface FakeWeb {
 }
 
 /** Stands in for Mojang, Paper, Fabric, Forge and Adoptium */
+/** Makes a .jar holding the given text files */
+export function fakeJar(files: Record<string, string>): Buffer {
+  const dir = tempDir('jar')
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
+    writeFileSync(path.join(dir, name), text)
+  }
+  const out = path.join(tempDir('jar'), 'out.jar')
+  jdk('jar', [...('META-INF/MANIFEST.MF' in files ? ['cfm', out, path.join(dir, 'META-INF/MANIFEST.MF')] : ['cf', out]), '-C', dir, '.'])
+  return readFileSync(out)
+}
+
 export async function fakeWeb(): Promise<FakeWeb> {
   const dir = tempDir('web')
   const here = import.meta.dirname
