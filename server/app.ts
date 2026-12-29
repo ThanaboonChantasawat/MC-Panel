@@ -9,6 +9,7 @@ import { MAX_MOD_BYTES, MAX_PACK_BYTES, SERVER_TYPES, type FoundServer, type Log
 import { Auth, COOKIE, isLocal, SESSION_DAYS } from './auth.ts'
 import { Db } from './db.ts'
 import { UserError } from './errors.ts'
+import { Startup } from './startup.ts'
 import { inspectServer, listFolders } from './import.ts'
 import { MAX_RADIUS } from './land.ts'
 import { Manager } from './manager.ts'
@@ -20,6 +21,8 @@ export interface AppOptions {
   webDir?: string
   urls?: Urls
   runner?: RunnerOptions
+  /** Where Windows looks for things to open at sign-in. Tests use another folder */
+  startupDir?: string | null
 }
 
 const text = (minLength: number, maxLength: number) => ({ type: 'string', minLength, maxLength })
@@ -35,6 +38,7 @@ const OPEN = new Set(['/api/session', '/api/setup', '/api/login'])
 export async function buildApp(options: AppOptions) {
   const db = new Db(options.dataDir)
   const auth = new Auth(db)
+  const startup = new Startup(path.resolve(import.meta.dirname, '..'), options.startupDir ?? null)
   const manager = new Manager(db, options.dataDir, options.urls, options.runner)
   // Close open live streams at once when the panel stops, instead of waiting for browsers to leave
   const app = Fastify({ logger: false, forceCloseConnections: true, bodyLimit: 64 * 1024 })
@@ -99,6 +103,21 @@ export async function buildApp(options: AppOptions) {
   // Servers
 
   app.get('/api/machine', async () => manager.machine())
+  app.get('/api/alerts', async () => manager.alerts.info())
+  app.put<{ Body: { address: string } }>('/api/alerts', { schema: body({ address: text(0, 300) }) }, async (req) => {
+    manager.alerts.set(req.body.address)
+    return manager.alerts.info()
+  })
+  app.post('/api/alerts', async () => {
+    await manager.alerts.send('This is a test from mc-panel. Crashes, failed backups and a full drive are reported here.')
+    return manager.alerts.info()
+  })
+  app.get('/api/startup', async () => startup.info())
+  app.put<{ Body: { on: boolean } }>('/api/startup', { schema: body({ on: { type: 'boolean' } }) }, async (req) => {
+    await startup.set(req.body.on)
+    return startup.info()
+  })
+
   app.get('/api/copies', async () => manager.copies.info())
   app.put<{ Body: { folder: string } }>('/api/copies', { schema: body({ folder: text(0, 400) }) }, async (req) => {
     await manager.copies.setFolder(req.body.folder)

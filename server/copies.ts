@@ -33,6 +33,9 @@ export class Copies {
     this.names = names
   }
 
+  /** Called when a copy stops working, but not again for each new try */
+  failed: (problem: string) => void = () => {}
+
   get done() {
     return this.busy ?? Promise.resolve()
   }
@@ -88,7 +91,10 @@ export class Copies {
         this.db.unset('copy:problem')
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code
-        this.db.set('copy:problem', e instanceof UserError ? e.message : code === 'ENOSPC' ? 'The other drive is full.' : 'The other drive or computer could not be reached. The panel tries again by itself.')
+        const known = this.db.get('copy:problem') !== null
+        const problem = e instanceof UserError ? e.message : code === 'ENOSPC' ? 'The other drive is full.' : 'The other drive or computer could not be reached. The panel tries again by itself.'
+        this.db.set('copy:problem', problem)
+        if (!known) this.failed(problem)
       }
     })().catch(() => {}).finally(() => (this.busy = null))
     return this.busy

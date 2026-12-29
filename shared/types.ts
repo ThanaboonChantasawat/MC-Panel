@@ -379,6 +379,19 @@ export interface PastCrash {
   at: string
   crash: Crash
 }
+/** The address itself is never sent back, because anyone who has it can write to the channel */
+export interface AlertInfo {
+  on: boolean
+  /** When a message last arrived */
+  last: string | null
+  problem: string | null
+}
+export interface StartupInfo {
+  /** False when this is not Windows */
+  can: boolean
+  on: boolean
+  file: string | null
+}
 export interface Health {
   /** 20 is full speed */
   tps: number

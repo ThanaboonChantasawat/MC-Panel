@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import net from 'node:net'
 import path from 'node:path'
 import { Readable } from 'node:stream'
@@ -11,6 +11,7 @@ import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
 import { inspectServer } from '../server/import.ts'
+import { startupFile } from '../server/startup.ts'
 import { missingMods, namedMods } from '../server/crash.ts'
 import { readReport } from '../server/spark.ts'
 import { listZip, safeTarget } from '../server/zip.ts'
@@ -56,8 +57,8 @@ class Client {
 }
 
 async function open(dataDir: string, web?: FakeWeb, stuckAfterMs?: number) {
-  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, arclight: `${web.url}/arclight`, adoptium: web.url, modrinth: web.url, names: web.url }
-  const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs, reviveMs: 100 } })
+  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, arclight: `${web.url}/arclight`, adoptium: web.url, modrinth: web.url, discord: web.url, names: web.url }
+  const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs, reviveMs: 100 }, startupDir: path.join(dataDir, 'startup') })
   await panel.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (panel.app.server.address() as net.AddressInfo).port
   return { panel, client: new Client(`http://127.0.0.1:${port}`), port }
@@ -198,6 +199,17 @@ test('crash logs name the mod and what is missing', () => {
   assert.deepEqual(missingMods("\t - Mod 'Create' (create) 0.5.1 requires version 1.0 or later of mod 'Porting Lib' (porting_lib), which is missing!\n\t - Mod 'Sodium Extra' (sodium-extra) 0.5 requires any version of fabric-api, which is missing!"), [{ id: 'porting_lib', by: 'Create' }, { id: 'fabric-api', by: 'Sodium Extra' }])
   assert.deepEqual(missingMods('Mod waystones requires balm 7.0 or above\n§7Currently, balm is not installed\nMod waystones requires forge 47 or above'), [{ id: 'balm', by: 'waystones' }])
   assert.deepEqual(namedMods('java.lang.X\n at net.minecraft.class_1.handler$zbk000$goodmod$tick(class_1.java)\nFailed to create mod instance. ModID: badmod, class x'), ['badmod', 'goodmod'])
+})
+
+test('the startup file finds a folder with Thai letters, a space and a percent sign', { skip: process.platform !== 'win32' }, () => {
+  const root = path.join(tempDir('start'), 'เกม 100% a')
+  mkdirSync(root)
+  // Stands in for the real one, and shows from where it was started
+  writeFileSync(path.join(root, 'start.bat'), '@echo off\r\necho quiet %MC_PANEL_QUIET% >here.txt\r\n')
+  const file = path.join(root, '..', 'run.cmd')
+  writeFileSync(file, startupFile(root).replace('start "mc-panel" /min cmd /c', 'cmd /c'))
+  execFileSync('cmd.exe', ['/d', '/c', file])
+  assert.equal(readFileSync(path.join(root, 'here.txt'), 'utf8').trim(), 'quiet 1')
 })
 
 test('a spark report tells which mod does the work', () => {
@@ -769,7 +781,37 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await new Promise((r) => setTimeout(r, 400))
     assert.equal((await p.client.server(paper.id)).status, 'stopped')
     assert.deepEqual(heard, [...Array(3).fill(`${on.name} true false`), `${on.name} false true`])
-    p.panel.manager.removeAllListeners('crashed')
+  })
+
+  test('Discord gets a message, and its address stays a secret', async () => {
+    const secret = 'a'.repeat(68)
+    for (const bad of ['http://discord.com/api/webhooks/123456789/' + secret, 'https://discord.com.evil.net/api/webhooks/123456789/' + secret, 'https://evil.net/']) {
+      assert.equal((await p.client.call('PUT', '/api/alerts', { address: bad })).status, 400)
+    }
+    const on = await p.client.call('PUT', '/api/alerts', { address: `https://discord.com/api/webhooks/123456789/${secret}` })
+    assert.deepEqual(on.body, { on: true, last: null, problem: null })
+    const sent = await p.client.call('POST', '/api/alerts')
+    assert.ok(sent.body.last)
+    assert.ok(!JSON.stringify(sent.body).includes(secret))
+    assert.deepEqual([web.posts[0]!.url, web.posts[0]!.body.allowed_mentions], [`/api/webhooks/123456789/${secret}`, { parse: [] }])
+    // Once when it gets low, and again only after it was fine
+    for (const free of [50, 9, 8, 12, 9, 20, 9]) p.panel.manager.alerts.space(free)
+    p.panel.manager.emit('crashed', { name: 'Home', problem: 'It broke.', again: true, often: false })
+    await until('the messages', async () => web.posts.length === 4)
+    assert.match(web.posts[1]!.body.content, /9\.0 GB left/)
+    assert.equal(web.posts[3]!.body.content, '**Home** crashed. It broke.\nIt is being started again.')
+    await p.client.call('PUT', '/api/alerts', { address: `https://discord.com/api/webhooks/404000/${secret}` })
+    assert.match((await p.client.call('POST', '/api/alerts')).body.problem, /no longer knows/)
+    assert.equal((await p.client.call('PUT', '/api/alerts', { address: '' })).body.on, false)
+  })
+
+  test('the panel can open with Windows', async () => {
+    const file = path.join(dataDir, 'startup', 'mc-panel.cmd')
+    assert.deepEqual((await p.client.call('GET', '/api/startup')).body, { can: true, on: false, file: null })
+    assert.deepEqual((await p.client.call('PUT', '/api/startup', { on: true })).body, { can: true, on: true, file })
+    assert.ok(readFileSync(file, 'utf8').includes('start.bat'))
+    assert.equal((await p.client.call('PUT', '/api/startup', { on: false })).body.on, false)
+    assert.ok(!existsSync(file))
   })
 
   test('a server that ignores stop can be force stopped', async () => {

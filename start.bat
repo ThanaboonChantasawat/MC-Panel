@@ -29,6 +29,6 @@ if errorlevel 1 (
   exit /b 1
 )
 
-set OPEN_BROWSER=1
+if not defined MC_PANEL_QUIET set OPEN_BROWSER=1
 node --disable-warning=ExperimentalWarning server\index.ts
 pause

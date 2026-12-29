@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent, type ReactNode } from 'react'
-import type { CopyInfo, Machine } from '../../shared/types.ts'
+import type { AlertInfo, CopyInfo, Machine } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { when } from './format.ts'
 import { Button, Problem } from './ui.tsx'
@@ -56,6 +56,63 @@ function SecondCopy() {
   )
 }
 
+function DiscordAlerts() {
+  const client = useQueryClient()
+  const info = useQuery({ queryKey: ['alerts'], queryFn: api.alerts })
+  const [address, setAddress] = useState('')
+  const put = (a: AlertInfo) => { client.setQueryData(['alerts'], a); setAddress('') }
+  const save = useMutation({ mutationFn: api.setAlerts, onSuccess: put })
+  const test = useMutation({ mutationFn: api.testAlerts, onSuccess: put })
+  const a = info.data
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    save.mutate(address)
+  }
+  return (
+    <Part title="Messages on Discord">
+      <p className="text-soft">Writes to a channel of yours when a server crashes, a backup fails or the drive is nearly full.</p>
+      {!a?.on && (
+        <ol className="flex list-decimal flex-col gap-1 pl-5 text-soft">
+          <li>In Discord, open the settings of a channel that only you can see, then Integrations, then Webhooks</li>
+          <li>Make a new webhook and click "Copy Webhook URL"</li>
+          <li>Paste it here. Do not give it to others, because anyone who has it can write to that channel</li>
+        </ol>
+      )}
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-3">
+        <label className="flex-[1_1_18rem] font-semibold">{a?.on ? 'Use another webhook' : 'Webhook URL'}
+          <input type="password" autoComplete="off" className="field font-mono" value={address} onChange={(e) => setAddress(e.target.value)} placeholder={a?.on ? 'Saved, and not shown again' : 'https://discord.com/api/webhooks/'} />
+        </label>
+        <Button type="submit" look="play" disabled={!address.trim() || save.isPending}>Save</Button>
+      </form>
+      <Problem>{save.error?.message ?? test.error?.message ?? a?.problem ?? info.error?.message}</Problem>
+      {a?.on && (
+        <div className="flex flex-wrap items-center gap-3">
+          <p aria-live="polite" className="flex-[1_1_14rem]">{a.last ? <span className="text-good">Last message sent {when(a.last)}.</span> : 'On. Send a test to see whether it arrives.'}</p>
+          <Button disabled={test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Sending' : 'Send a test'}</Button>
+          <Button disabled={save.isPending} onClick={() => save.mutate('')}>Turn off</Button>
+        </div>
+      )}
+    </Part>
+  )
+}
+
+function OpenAtStart() {
+  const client = useQueryClient()
+  const info = useQuery({ queryKey: ['startup'], queryFn: api.startup })
+  const save = useMutation({ mutationFn: api.setStartup, onSuccess: (s) => client.setQueryData(['startup'], s) })
+  if (!info.data?.can) return null
+  return (
+    <Part title="Open the panel with Windows">
+      <label className="flex min-h-11 cursor-pointer items-center gap-4">
+        <input type="checkbox" className="size-5.5 shrink-0 accent-play" checked={info.data.on} disabled={save.isPending} onChange={(e) => save.mutate(e.target.checked)} />
+        <span><span className="font-medium">Open it when someone signs in to Windows</span><span className="block text-[15px] text-dim">After a restart, the laptop has to be signed in to first. Servers stay off until you press Play.</span></span>
+      </label>
+      {info.data.on && <p className="text-dim wrap-anywhere">It uses the file {info.data.file}</p>}
+      <Problem>{save.error?.message}</Problem>
+    </Part>
+  )
+}
+
 export function LaptopPage({ machine: m, onBack }: { machine?: Machine; onBack: () => void }) {
   return (
     <main className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-5 py-8 md:px-10">
@@ -72,6 +129,8 @@ export function LaptopPage({ machine: m, onBack }: { machine?: Machine; onBack: 
         </section>
       )}
       <SecondCopy />
+      <DiscordAlerts />
+      <OpenAtStart />
       <Part title="Staying awake">
         <p>{m?.power.awake ? <span className="text-good">The laptop stays awake now, because a server is on.</span> : 'While a server is on, the panel keeps the laptop from going to sleep. After that it sleeps as usual.'}</p>
         <div className="text-soft">

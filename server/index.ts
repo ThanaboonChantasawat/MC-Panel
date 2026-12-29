@@ -2,11 +2,12 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { buildApp } from './app.ts'
 import { lanAddresses } from './files.ts'
+import { startupFolder } from './startup.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const port = Number(process.env.PORT) || 3000
 
-const panel = await buildApp({ dataDir: process.env.PANEL_DATA ?? path.join(root, 'data'), webDir: path.join(root, 'dist') })
+const panel = await buildApp({ dataDir: process.env.PANEL_DATA ?? path.join(root, 'data'), webDir: path.join(root, 'dist'), startupDir: startupFolder() })
 
 panel.manager.keepAwake = true
 

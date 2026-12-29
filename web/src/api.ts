@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, Crash, PastCrash, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -44,6 +44,11 @@ export const api = {
   setup: (b: { password: string; folder: string }) => call('POST', '/api/setup', b),
   login: (password: string) => call('POST', '/api/login', { password }),
   logout: () => call('POST', '/api/logout'),
+  alerts: () => call<AlertInfo>('GET', '/api/alerts'),
+  setAlerts: (address: string) => call<AlertInfo>('PUT', '/api/alerts', { address }),
+  testAlerts: () => call<AlertInfo>('POST', '/api/alerts'),
+  startup: () => call<StartupInfo>('GET', '/api/startup'),
+  setStartup: (on: boolean) => call<StartupInfo>('PUT', '/api/startup', { on }),
   copies: () => call<CopyInfo>('GET', '/api/copies'),
   setCopies: (folder: string) => call<CopyInfo>('PUT', '/api/copies', { folder }),
   copyNow: () => call<CopyInfo>('POST', '/api/copies'),

@@ -23,6 +23,7 @@ import { Configs } from './configs.ts'
 import { friendMods, friendsReadme, installMod, projectsHere } from './addons.ts'
 import { loadersOf, Modrinth, type What } from './modrinth.ts'
 import { Datapacks } from './datapacks.ts'
+import { Alerts } from './alerts.ts'
 import type { Db, ServerRow } from './db.ts'
 import { download } from './download.ts'
 import { messageOf, UserError } from './errors.ts'
@@ -104,6 +105,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private packs: Datapacks
   readonly modrinth: Modrinth
   readonly copies: Copies
+  readonly alerts: Alerts
   readonly pictures: Pictures
   private people: Players
   readonly awake: Awake
@@ -135,6 +137,9 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     this.packs = new Datapacks(db)
     this.people = new Players(db, this.sources.urls.names)
     this.copies = new Copies(db, dataDir, (id) => this.entries.get(id)?.row.name ?? 'server')
+    this.alerts = new Alerts(db, this.sources.urls.discord)
+    this.copies.failed = (problem) => void this.alerts.send(`The second copy of the backups did not work. ${problem}`)
+    this.on('crashed', (c) => void this.alerts.send(`**${c.name}** crashed. ${c.problem}\n${c.again ? 'It is being started again.' : c.often ? 'It keeps crashing, so it stays off now.' : 'It is off now.'}`))
     this.awake = new Awake(() => {})
     this.modrinth = new Modrinth(this.sources.urls.modrinth)
     void this.uploads.tidy(db.servers().map((r) => (JSON.parse(db.get(`pack:${r.id}`) ?? 'null') as { file: string } | null)?.file ?? ''))
@@ -412,7 +417,10 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   /** Once a minute: makes the backups that are due */
   private tick() {
-    if (!this.closing) void this.copies.run()
+    if (!this.closing) {
+      void this.copies.run()
+      void this.alerts.checkSpace(this.root)
+    }
     for (const entry of this.shown()) {
       const { row, runner } = entry
       void entry.land.check()
@@ -424,7 +432,13 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       this.run(entry, 'Getting the backup ready', async (s) => {
         await this.backups.make(row, runner, 'scheduled', 'Automatic', 'world', s)
         await this.backups.prune(row.id, keep)
-      }).catch((e) => runner.say(`The automatic backup did not work. ${messageOf(e)}`))
+      }).then(() => this.db.unset(`backup:failed:${row.id}`), (e) => {
+        runner.say(`The automatic backup did not work. ${messageOf(e)}`)
+        // It is tried again every minute, so only the first one is worth a message. Being stopped halfway is not a failure
+        if (this.closing || runner.status !== 'running' || this.db.get(`backup:failed:${row.id}`)) return
+        this.db.set(`backup:failed:${row.id}`, '1')
+        void this.alerts.send(`The automatic backup of **${row.name}** did not work. ${messageOf(e)}`)
+      })
     }
   }
 

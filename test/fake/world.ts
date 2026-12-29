@@ -37,6 +37,8 @@ export interface FakeWeb {
   url: string
   /** Paths asked for, in order */
   hits: string[]
+  /** What was sent to Discord */
+  posts: { url: string; body: any }[]
   damage: Set<string>
   close: () => void
 }
@@ -101,6 +103,7 @@ export async function fakeWeb(): Promise<FakeWeb> {
 
   const hash = (algo: string, b: Buffer) => createHash(algo).update(b).digest('hex')
   const hits: string[] = []
+  const posts: FakeWeb['posts'] = []
   const damage = new Set<string>()
   let url = ''
   const json: Record<string, () => unknown> = {
@@ -172,6 +175,13 @@ export async function fakeWeb(): Promise<FakeWeb> {
   const server = http.createServer(async (req, res) => {
     const [p, query] = req.url!.split('?') as [string, string | undefined]
     hits.push(p)
+    if (p.startsWith('/api/webhooks/')) {
+      let sent = ''
+      for await (const c of req) sent += c
+      if (p.includes('404000')) return void res.writeHead(404).end()
+      posts.push({ url: p, body: JSON.parse(sent) })
+      return void res.writeHead(204).end()
+    }
     if (p === '/v2/projects') return void res.end(JSON.stringify((JSON.parse(new URLSearchParams(query).get('ids')!) as string[]).map(project)))
     if (p === '/v2/version_files' || p === '/v2/version_files/update') {
       let sent = ''
@@ -190,5 +200,5 @@ export async function fakeWeb(): Promise<FakeWeb> {
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  return { url, hits, damage, close: () => server.close() }
+  return { url, hits, posts, damage, close: () => server.close() }
 }

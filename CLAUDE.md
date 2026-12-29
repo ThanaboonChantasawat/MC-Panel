@@ -109,8 +109,10 @@ Only move the real world in after this phase.
 - [x] Quick buttons (time, weather)
 - [x] Arclight as an extra server type (mods + plugins together), labelled "Experimental". Minecraft 1.21.1 on NeoForge or Fabric. Its Forge
   build for 1.21.1 does not start. **Left out:** switching an existing server; make a new one and bring the world in
-- [ ] Discord webhook alerts: server crashed, backup failed, disk nearly full. Treat the webhook URL as a secret
-- [ ] Restart a server after a crash, and start the panel when the laptop boots
+- [x] Discord webhook alerts: server crashed, backup failed, disk nearly full (`server/alerts.ts`). The webhook URL is a secret: never send it back
+  to the page or write it in a log. Checked against a stand-in only, never against Discord itself
+- [x] Restart a server after a crash, at most 3 times in 15 minutes, and open the panel when someone signs in to Windows (`server/startup.ts`).
+  Before that sign-in nothing runs. Servers do not start by themselves with the panel
 
 ### Later
 

@@ -15,6 +15,7 @@ export interface Urls {
   arclight: string
   adoptium: string
   modrinth: string
+  discord: string
   /** Turns a player's name into their ID */
   names: string
 }
@@ -28,6 +29,7 @@ export const REAL_URLS: Urls = {
   arclight: 'https://api.github.com/repos/IzzelAliz/Arclight',
   adoptium: 'https://api.adoptium.net',
   modrinth: 'https://api.modrinth.com',
+  discord: 'https://discord.com',
   names: 'https://api.mojang.com',
 }
 
