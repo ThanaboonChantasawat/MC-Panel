@@ -118,13 +118,13 @@ export async function buildApp(options: AppOptions) {
     async (req) => manager.update(req.params.id, req.body),
   )
   app.delete<ById>('/api/servers/:id', async (req) => {
-    await manager.discard(req.params.id)
+    await manager.trash(req.params.id)
     return { ok: true }
   })
 
   const actions: Record<string, (id: string) => unknown> = {
     start: (id) => manager.start(id),
-    stop: (id) => manager.runner(id).stop(),
+    stop: (id) => manager.stop(id),
     kill: (id) => manager.runner(id).kill(),
     retry: (id) => manager.retry(id),
     // Answer at once: saving a big world can take minutes, and progress is shown live
@@ -146,7 +146,7 @@ export async function buildApp(options: AppOptions) {
     if (!command || /[\r\n\0]/.test(command)) throw new UserError('Type one command at a time.')
     const runner = manager.runner(req.params.id)
     // Typing stop should behave like the button, or it would look like a crash
-    if (command.toLowerCase() === 'stop') runner.stop()
+    if (command.toLowerCase() === 'stop') await manager.stop(req.params.id)
     else runner.send(command)
     return { ok: true }
   })
@@ -169,6 +169,40 @@ export async function buildApp(options: AppOptions) {
   app.patch<ByFile & { Body: { on: boolean } }>('/api/servers/:id/mods/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
     manager.mods(req.params.id).set(req.params.file, req.body.on),
   )
+
+  // Backups
+
+  type ByBackup = { Params: { id: string; backup: string } }
+  app.get<ById>('/api/servers/:id/backups', async (req) => manager.listBackups(req.params.id))
+  app.post<ById & { Body: { name: string } }>('/api/servers/:id/backups', { schema: body({ name: text(0, 80) }) }, async (req) => {
+    await manager.backUp(req.params.id, req.body.name)
+    return { ok: true }
+  })
+  app.put<ById & { Body: { every: number; keep: number } }>(
+    '/api/servers/:id/backups',
+    { schema: body({ every: { enum: [0, 1, 2, 3, 6, 12, 24] }, keep: { type: 'integer', minimum: 1, maximum: 100 } }) },
+    async (req) => {
+      manager.setPlan(req.params.id, req.body)
+      return { ok: true }
+    },
+  )
+  app.put<ByBackup & { Body: { what: 'world' | 'all' } }>('/api/servers/:id/backups/:backup/restore', { schema: body({ what: { enum: ['world', 'all'] } }) }, async (req) => {
+    await manager.restore(req.params.id, req.params.backup, req.body.what)
+    return { ok: true }
+  })
+  app.delete<ByBackup>('/api/servers/:id/backups/:backup', async (req) => {
+    await manager.removeBackup(req.params.id, req.params.backup)
+    return { ok: true }
+  })
+
+  // Trash
+
+  app.get('/api/trash', async () => manager.listTrash())
+  app.put<ById>('/api/trash/:id', async (req) => manager.putBack(req.params.id))
+  app.delete<ById>('/api/trash/:id', async (req) => {
+    await manager.deleteForever(req.params.id)
+    return { ok: true }
+  })
 
   // Live updates
 

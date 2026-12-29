@@ -21,6 +21,11 @@ public class FakeServer {
         for (int i = 0; i <= 100; i += 50) { log("Preparing spawn area: " + i + "%"); Thread.sleep(80); }
         if (Files.exists(Path.of("fail-start"))) { log("java.lang.OutOfMemoryError: Java heap space"); System.exit(1); }
         log("Done (0.512s)! For help, type \"help\"");
+        String level = p.getProperty("level-name", "world");
+        Files.createDirectories(Path.of(level, "region"));
+        if (!Files.exists(Path.of(level, "level.dat"))) Files.writeString(Path.of(level, "level.dat"), "level");
+        Files.writeString(Path.of(level, "session.lock"), "lock");
+        boolean saving = true;
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
         boolean deaf = false;
         for (String line; (line = in.readLine()) != null; ) {
@@ -33,6 +38,16 @@ public class FakeServer {
                 return;
             }
             if (line.equals("deaf")) { deaf = true; log("Not listening any more"); }
+            else if (line.equals("save-off")) { saving = false; log("Automatic saving is now disabled"); }
+            else if (line.equals("save-on")) { saving = true; log("Automatic saving is now enabled"); }
+            else if (line.equals("save-all flush")) {
+                log("Saving the game (this may take a moment!)");
+                if (Files.exists(Path.of("never-saves"))) continue;
+                Files.writeString(Path.of(level, "flushed"), "yes");
+                log("Saved the game");
+            }
+            else if (line.equals("saving")) log("saving is " + saving);
+            else if (line.startsWith("build ")) Files.writeString(Path.of(level, "region", "r.0.0.mca"), line.substring(6));
             else if (line.equals("crash")) System.exit(3);
             else if (line.equals("motd")) log(p.getProperty("motd"));
             else if (line.equals("seed")) log("Seed: [" + p.getProperty("level-seed") + "]");

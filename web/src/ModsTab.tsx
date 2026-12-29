@@ -144,8 +144,8 @@ export function ModsTab({ server }: { server: ServerInfo }) {
       )}
       <p className="text-dim">
         {plugins
-          ? 'Players do not need to install plugins. The panel does not make backups yet.'
-          : 'Most mods must also be in each player’s own game, in the same version. Turning off a mod that adds blocks or items removes them from the world for good, and the panel does not make backups yet.'}
+          ? 'Players do not need to install plugins. A backup is made before the first change after playing, so you can go back.'
+          : 'Most mods must also be in each player’s own game, in the same version. Turning off a mod that adds blocks or items removes them from the world. A backup is made before the first change after playing, so you can go back.'}
       </p>
     </div>
   )

@@ -23,6 +23,8 @@ export interface ServerInfo {
   /** True when a stop is taking long enough to offer a force stop */
   stuck: boolean
   lastPlayed: string | null
+  /** Something the panel is doing with the files, such as a backup */
+  job: { text: string; progress: number | null } | null
 }
 
 export interface Machine {
@@ -45,6 +47,40 @@ export interface LogLine {
   n: number
   text: string
   kind: 'out' | 'in' | 'panel'
+}
+
+export interface BackupInfo {
+  id: string
+  made: string
+  /** aside: what a restore moved out of the way */
+  kind: 'user' | 'scheduled' | 'change' | 'aside'
+  name: string
+  what: 'world' | 'all'
+  size: number
+  note: string | null
+  copied: string | null
+  /** False when the files were moved or deleted by hand */
+  there: boolean
+}
+export interface BackupPlan {
+  /** Hours between backups while the server is on, or 0 for never */
+  every: number
+  keep: number
+}
+export interface Backups extends BackupPlan {
+  list: BackupInfo[]
+  /** Played since the newest full backup, so a restore would lose something */
+  freeBytes: number
+}
+
+export interface TrashInfo {
+  id: string
+  name: string
+  type: ServerType
+  version: string
+  at: string
+  size: number
+  folder: string
 }
 
 export interface NewServer {

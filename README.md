@@ -20,8 +20,8 @@ If Windows Firewall asks, allow **Node.js** and **Java** on **private** networks
 2. Drop the `.jar` files on the page, or press **Choose files**. Files made for another loader are refused, with the reason.
 3. Press **Play**. If a mod needs another one that is missing, the page says which.
 
-The On/Off button keeps a mod but stops the game from loading it. Turning off a mod that adds blocks or items removes them from the world
-for good, and there are no backups yet. Everyone who joins needs the same loader version and most of the same mods.
+The On/Off button keeps a mod but stops the game from loading it. Turning off a mod that adds blocks or items removes them from the world.
+A backup is made before the first change after playing, so you can go back. Everyone who joins needs the same loader version and most of the same mods.
 
 ## Close it
 
@@ -30,7 +30,8 @@ Press `Ctrl+C` in the window, then wait until it says it is done. Closing the wi
 ## Keep it safe
 
 - Do not open port 3000 on your router. This website is for your home network only.
-- Backups come in Phase 2. Until then, use test worlds, not the one you care about.
+- Backups are in each server's **Backups** tab: made by hand, every 3 hours while the server is on, and before mods change.
+  They are kept in `data/backups/` on this computer, so a broken drive takes them too.
 - The panel's password and Java are in `data/`, which is never uploaded to GitHub.
 
 ## For developers

@@ -8,6 +8,12 @@ import { UserError } from './errors.ts'
 const KEEP_LINES = 1000
 const LONG_LINE = 4000
 
+/** What the server said, without the time and thread in front, or null if the line has another shape. Minecraft 26 adds "System chat:" */
+export const messageOfLine = (text: string) => /^(?:\[[^\]]*\]\s*)+:\s?(?:System chat: )?(.*)$/.exec(text)?.[1] ?? null
+
+/** Decides whether a line belongs to a question the panel asked: part of the answer, the end of it, or neither */
+export type Listen = (message: string) => 'more' | 'done' | null
+
 export interface RunnerOptions {
   /** How long a stop may take before force stop is offered */
   stuckAfterMs?: number
@@ -29,6 +35,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   private stuckTimer: NodeJS.Timeout | undefined
   private forced = false
   private stuckAfterMs: number
+  private asking = new Set<{ listen: Listen; hide: boolean; got: string[]; done: () => void }>()
 
   constructor(options: RunnerOptions = {}) {
     super()
@@ -78,7 +85,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
 
   private read(raw: string) {
     const text = stripVTControlCharacters(raw)
-    this.say(text, 'out')
+    if (!this.answers(text)) this.say(text, 'out')
     if (this.status !== 'starting') return
     // Chat cannot fake these, because nobody can be on before the server is ready
     if (/\bDone \([\d.,]+ ?m?s\)!/.test(text)) return this.set({ status: 'running', phase: '', progress: null })
@@ -88,6 +95,46 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
     if (/Starting minecraft server version/i.test(text)) return this.set({ phase: 'Loading the game', progress: 40 })
     if (/ModLauncher running/.test(text)) return this.set({ phase: 'Loading mods', progress: 20 })
     if (/Loading \d+ mods|Downloading|Applying patches|Unpacking/i.test(text) && (this.progress ?? 0) < 25) this.set({ phase: 'Preparing files', progress: 25 })
+  }
+
+  /** Gives a line to whoever asked for it. True when it should stay out of the console */
+  private answers(text: string): boolean {
+    const message = this.asking.size ? messageOfLine(text) : null
+    if (message === null) return false
+    for (const q of this.asking) {
+      const is = q.listen(message)
+      if (!is) continue
+      q.got.push(message)
+      if (is === 'done') q.done()
+      return q.hide
+    }
+    return false
+  }
+
+  /**
+   * Sends a command and waits for the answer. The listener sees each message without its prefix, and chat always starts
+   * with <name>, so patterns must match from the start of the message or a player could fake the answer.
+   * After the time runs out it gives what came so far, or null if the end was needed
+   */
+  async ask(command: string, listen: Listen, { ms = 5000, hide = true, needEnd = true, signal }: { ms?: number; hide?: boolean; needEnd?: boolean; signal?: AbortSignal } = {}): Promise<string[] | null> {
+    if (!this.child || this.status !== 'running') return null
+    return new Promise((resolve) => {
+      const end = (value: string[] | null) => {
+        clearTimeout(timer)
+        this.asking.delete(q)
+        this.off('ended', gone)
+        signal?.removeEventListener('abort', gone)
+        resolve(value)
+      }
+      const gone = () => end(null)
+      const q = { listen, hide, got: [] as string[], done: () => end(q.got) }
+      const timer = setTimeout(() => end(needEnd ? null : q.got), ms)
+      this.asking.add(q)
+      this.once('ended', gone)
+      signal?.addEventListener('abort', gone)
+      if (!hide) this.say(command, 'in')
+      this.child!.stdin!.write(`${command}\n`)
+    })
   }
 
   private finish(code: number | null, error: Error | null) {

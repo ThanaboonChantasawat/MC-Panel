@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { LogLine, Machine, ServerInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
+import { BackupsTab } from './BackupsTab.tsx'
 import { useConsole } from './live.ts'
 import { ModsTab } from './ModsTab.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
@@ -16,6 +17,7 @@ function lastPlayed(when: string | null) {
 }
 
 function statusText(s: ServerInfo) {
+  if (s.job) return s.job.text
   if (s.status === 'running') return 'On. You can join now.'
   if (s.status === 'stopped') return `Off. ${lastPlayed(s.lastPlayed)}`
   if (s.status === 'failed') return 'Not installed yet.'
@@ -99,6 +101,27 @@ function Console({ server }: { server: ServerInfo }) {
   )
 }
 
+function Delete({ server }: { server: ServerInfo }) {
+  const [asking, setAsking] = useState(false)
+  const remove = useMutation({ mutationFn: () => api.remove(server.id) })
+  const off = server.status === 'stopped' && !server.job
+  return (
+    <section className="flex flex-wrap items-center gap-x-8 gap-y-4 border-t border-raised pt-7">
+      <div className="flex-[1_1_20rem]">
+        <h2 className="text-lg font-semibold">Delete this server</h2>
+        <p className={asking ? '' : 'text-dim'}>
+          {!off ? 'Stop the server first.' : asking ? 'The world, mods, settings and backups all move to Trash. You can put them back.' : 'Moves it to Trash, so you can still change your mind.'}
+        </p>
+        <Problem>{remove.error?.message}</Problem>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {asking && <Button onClick={() => setAsking(false)}>Keep it</Button>}
+        <Button look={asking ? 'bad' : 'plain'} disabled={!off || remove.isPending} onClick={() => (asking ? remove.mutate() : setAsking(true))}>{asking ? 'Move to Trash' : 'Delete'}</Button>
+      </div>
+    </section>
+  )
+}
+
 function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }) {
   const [name, setName] = useState(server.name)
   const [min, setMin] = useState(server.minRam)
@@ -137,12 +160,13 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
         <Button type="submit" look="play" disabled={!changed || save.isPending}>Save</Button>
         <p aria-live="polite" className="text-soft">{save.isSuccess && !changed ? 'Saved. ' : ''}Memory changes apply the next time the server starts.</p>
       </div>
+      <Delete server={server} />
     </form>
   )
 }
 
 export function ServerPage({ server, machine }: { server: ServerInfo; machine?: Machine }) {
-  const [tab, setTab] = useState<'Console' | 'Mods' | 'Settings'>('Console')
+  const [tab, setTab] = useState<'Console' | 'Mods' | 'Backups' | 'Settings'>('Console')
   const [sure, setSure] = useState(false)
   const act = useMutation({ mutationFn: (a: Parameters<typeof api.act>[1]) => api.act(server.id, a) })
   const remove = useMutation({ mutationFn: () => api.remove(server.id) })
@@ -163,13 +187,13 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
         {status === 'failed' ? (
           <div className="flex flex-wrap gap-2">
             <Button look="play" className="min-h-16 px-8 font-head text-2xl" onClick={() => act.mutate('retry')}>Try again</Button>
-            <Button className="min-h-16" onClick={() => remove.mutate()} disabled={remove.isPending}>Remove</Button>
+            <Button className="min-h-16" onClick={() => remove.mutate()} disabled={remove.isPending}>Move to Trash</Button>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
             {on && <Button className="min-h-16" onClick={() => act.mutate('restart')} disabled={act.isPending}>Restart</Button>}
             <Button
-              look={on ? 'plain' : 'play'} disabled={busy || act.isPending} onClick={() => act.mutate(on ? 'stop' : 'start')}
+              look={on ? 'plain' : 'play'} disabled={busy || act.isPending || (!!server.job && !on)} onClick={() => act.mutate(on ? 'stop' : 'start')}
               className="min-h-16 min-w-48 font-head text-[28px] font-bold"
             >
               {on ? 'Stop' : status === 'installing' ? 'Installing' : status === 'starting' ? 'Starting' : status === 'stopping' ? 'Stopping' : 'Play'}
@@ -180,6 +204,7 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
 
       <div className="flex flex-col gap-5 px-5 md:px-10">
         {server.progress !== null && busy && <div className="pb-2"><BlockBar value={server.progress} label={server.phase} /></div>}
+        {server.job && <div className="pb-2"><BlockBar value={server.job.progress ?? 0} label={server.job.text} /></div>}
         <Problem>{act.error?.message ?? remove.error?.message ?? server.problem}</Problem>
         {status === 'starting' && !server.stuck && (
           <p className="text-dim">The first start makes the world, so it can take a few minutes. If Windows Firewall asks on the laptop, allow Java on private networks.</p>
@@ -197,15 +222,15 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
 
       {status !== 'failed' && status !== 'installing' && (
         <>
-          <div className="mt-5 flex gap-1 border-b-2 border-raised px-5 md:px-10">
-            {(['Console', 'Mods', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
+          <div className="mt-5 flex gap-1 overflow-x-auto border-b-2 border-raised px-5 md:px-10">
+            {(['Console', 'Mods', 'Backups', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
               <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={`min-h-12 px-5 font-semibold ${tab === t ? 'bg-raised' : 'text-dim'}`}>
                 {t === 'Mods' && server.type === 'paper' ? 'Plugins' : t}
               </button>
             ))}
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-5 py-6 md:px-10">
-            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : <Settings server={server} machine={machine} />}
+            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : tab === 'Backups' ? <BackupsTab server={server} /> : <Settings server={server} machine={machine} />}
           </div>
         </>
       )}

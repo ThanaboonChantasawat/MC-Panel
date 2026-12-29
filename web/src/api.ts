@@ -1,4 +1,4 @@
-import type { Machine, ModAdded, ModInfo, NewServer, ServerInfo, ServerType, Session } from '../../shared/types.ts'
+import type { Backups, Machine, ModAdded, ModInfo, NewServer, ServerInfo, ServerType, Session, TrashInfo } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -54,5 +54,13 @@ export const api = {
   addMod: (id: string, file: File, onPercent: (percent: number) => void) =>
     sendFile<ModAdded>(`/api/servers/${id}/mods/${encodeURIComponent(file.name)}`, file, onPercent),
   setMod: (id: string, file: string, on: boolean) => call<{ turnedOff: string[] }>('PATCH', `/api/servers/${id}/mods/${encodeURIComponent(file)}`, { on }),
+  backups: (id: string) => call<Backups>('GET', `/api/servers/${id}/backups`),
+  backUp: (id: string, name: string) => call('POST', `/api/servers/${id}/backups`, { name }),
+  setBackupPlan: (id: string, plan: { every: number; keep: number }) => call('PUT', `/api/servers/${id}/backups`, plan),
+  restore: (id: string, backup: string, what: 'world' | 'all') => call('PUT', `/api/servers/${id}/backups/${backup}/restore`, { what }),
+  removeBackup: (id: string, backup: string) => call('DELETE', `/api/servers/${id}/backups/${backup}`),
+  trash: () => call<TrashInfo[]>('GET', '/api/trash'),
+  putBack: (id: string) => call<ServerInfo>('PUT', `/api/trash/${id}`),
+  deleteForever: (id: string) => call('DELETE', `/api/trash/${id}`),
   command: (id: string, command: string) => call('POST', `/api/servers/${id}/command`, { command }),
 }

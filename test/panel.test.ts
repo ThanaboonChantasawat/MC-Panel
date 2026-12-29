@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import net from 'node:net'
 import path from 'node:path'
 import { Readable } from 'node:stream'
+import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { LogLine, ModInfo, ServerInfo } from '../shared/types.ts'
+import type { Backups, LogLine, ModInfo, ServerInfo, TrashInfo } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
+import { Db, type ServerRow } from '../server/db.ts'
+import { listZip, safeTarget } from '../server/zip.ts'
 import { UserError } from '../server/errors.ts'
 import { encodeProperty, folderName } from '../server/files.ts'
 import { Mods } from '../server/mods.ts'
-import { explainMods, Runner } from '../server/runner.ts'
+import { explainMods, messageOfLine, Runner } from '../server/runner.ts'
 import { compareVersions, guessJava } from '../server/sources.ts'
 import { canRun, fakeJar, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
 
@@ -55,6 +59,15 @@ async function open(dataDir: string, web?: FakeWeb, stuckAfterMs?: number) {
 }
 
 describe('small parts', () => {
+  test('messages are read the same way from every kind of server, and chat cannot pass for one', () => {
+    for (const l of ['[12:00:00] [Server thread/INFO]: Saved the game', '[22:56:05 INFO]: Saved the game', '[22:54:20] [Server thread/INFO] [minecraft/MinecraftServer]: Saved the game', '[23:33:51] [Server thread/INFO] [minecraft/MinecraftServer]: System chat: Saved the game']) {
+      assert.equal(messageOfLine(l), 'Saved the game')
+    }
+    assert.equal(messageOfLine('[12:00:00] [Server thread/INFO]: <Eve> ]: Saved the game'), '<Eve> ]: Saved the game')
+    assert.equal(messageOfLine('[12:00:00] [Server thread/INFO]: [Eve] ]: Saved the game'), '[Eve] ]: Saved the game')
+    assert.equal(messageOfLine('at java.base'), null)
+  })
+
   test('folder names are safe for Windows and Java', () => {
     assert.equal(folderName('Modpack night'), 'Modpack night')
     assert.equal(folderName('เซิร์ฟเพื่อน'), 'server')
@@ -174,6 +187,27 @@ describe('mods', { skip: !canRun && 'needs a JDK' }, () => {
     c.say('java.lang.RuntimeException: Attempted to load class a/Screen for invalid dist DEDICATED_SERVER', 'out')
     assert.match((c as any).explain(), /own game, not on a server: oculus/)
   })
+})
+
+test('a database from the first version is upgraded without losing servers', () => {
+  const dir = tempDir('old')
+  const old = new DatabaseSync(path.join(dir, 'panel.db'))
+  old.exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL); CREATE TABLE sessions (hash TEXT PRIMARY KEY, expires INTEGER NOT NULL);
+    CREATE TABLE servers (id TEXT PRIMARY KEY, name TEXT NOT NULL, type TEXT NOT NULL, version TEXT NOT NULL, java INTEGER NOT NULL, jar TEXT NOT NULL, minRam INTEGER NOT NULL,
+      maxRam INTEGER NOT NULL, port INTEGER NOT NULL, folder TEXT NOT NULL UNIQUE, state TEXT NOT NULL, problem TEXT, lastPlayed TEXT, created INTEGER NOT NULL DEFAULT (unixepoch()));
+    INSERT INTO servers (id, name, type, version, java, jar, minRam, maxRam, port, folder, state) VALUES ('a', 'Old', 'forge', '1.20.1', 17, 'x', 2, 4, 25565, 'D:/x', 'ready')`)
+  old.close()
+  for (let i = 0; i < 2; i++) {
+    const db = new Db(dir)
+    assert.deepEqual(db.servers().map((s) => [s.name, s.build]), [['Old', null]])
+    assert.deepEqual(db.backups('a'), [])
+    db.close()
+  }
+})
+
+test('zip entries that would leave the folder are refused', () => {
+  for (const n of ['../a', 'a/../../b', '/a', 'C:/a', 'a\\b', 'a/con', 'a/nul.txt', 'x. ', '']) assert.throws(() => safeTarget(tempDir('zip'), n), UserError, n)
+  assert.ok(safeTarget('x', 'world/ไทย (1).dat').endsWith('ไทย (1).dat'))
 })
 
 describe('login', () => {
@@ -422,6 +456,150 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.equal((await p.client.waitFor(paper.id, 'stopped')).problem, null)
   })
 
+  const backups = async (id: string) => (await p.client.call('GET', `/api/servers/${id}/backups`)).body as Backups
+  const world = (s: ServerInfo, ...f: string[]) => path.join(s.folder, 'world', ...f)
+  const read = (f: string) => readFileSync(f, 'utf8')
+
+  test('a backup of a running server is taken after a full save, and saving is turned on again', async () => {
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    await say(paper.id, 'build house')
+    await until('the build', () => existsSync(world(paper, 'region', 'r.0.0.mca')))
+    // A player cannot fake the answer the panel waits for
+    await say(paper.id, 'say Saved the game')
+    const res = await p.client.call('POST', `/api/servers/${paper.id}/backups`, { name: 'House' })
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    const { list } = await backups(paper.id)
+    assert.deepEqual(list.map((b) => [b.name, b.kind, b.what, b.there]), [['House', 'user', 'all', true]])
+    const row = p.panel.manager.backups.find(paper.id, list[0]!.id)
+    const inside = (await listZip(row.path)).map((i) => i.name)
+    for (const f of ['world/level.dat', 'world/region/r.0.0.mca', 'world/flushed', 'server.properties']) assert.ok(inside.includes(f), f)
+    assert.ok(!inside.some((f) => /session\.lock|\.jar$/.test(f)))
+    await say(paper.id, 'saving')
+    await until('saving to be on', () => lines(paper.id).some((l) => l.endsWith('saving is true')))
+    assert.equal((await p.client.call('PUT', `/api/servers/${paper.id}/backups/${row.id}/restore`, { what: 'all' })).status, 409, 'not while it is on')
+  })
+
+  test('a server that does not confirm the save gives no backup, and stopping gives up a backup', async () => {
+    writeFileSync(path.join(paper.folder, 'never-saves'), '')
+    const making = p.client.call('POST', `/api/servers/${paper.id}/backups`, { name: '' })
+    await until('the backup to begin', async () => (await p.client.server(paper.id)).job)
+    assert.equal((await p.client.call('POST', `/api/servers/${paper.id}/backups`, { name: '' })).status, 409, 'one at a time')
+    await act(paper.id, 'stop')
+    assert.equal((await making).status, 409)
+    assert.equal((await p.client.waitFor(paper.id, 'stopped')).problem, null)
+    assert.ok(lines(paper.id).lastIndexOf('save-on') > lines(paper.id).lastIndexOf('save-off'), 'saving is turned on again before the stop')
+    rmSync(path.join(paper.folder, 'never-saves'))
+    assert.equal((await backups(paper.id)).list.length, 1)
+    assert.ok(!readdirSync(path.join(dataDir, 'backups', paper.id)).some((f) => f.endsWith('.part')))
+  })
+
+  test('a restore puts everything back and keeps what was there, which can be put back too', async () => {
+    const [b] = (await backups(paper.id)).list
+    const restore = (id: string, what: string) => p.client.call('PUT', `/api/servers/${paper.id}/backups/${id}/restore`, { what })
+    writeFileSync(world(paper, 'region', 'r.0.0.mca'), 'ruin')
+    writeFileSync(world(paper, 'new.dat'), 'new')
+    mkdirSync(path.join(paper.folder, 'plugins'), { recursive: true })
+    writeFileSync(path.join(paper.folder, 'plugins', 'x.jar'), 'x')
+    assert.equal((await restore(b!.id, 'world')).status, 200)
+    assert.equal(read(world(paper, 'region', 'r.0.0.mca')), 'house')
+    assert.ok(!existsSync(world(paper, 'new.dat')))
+    assert.ok(existsSync(path.join(paper.folder, 'plugins', 'x.jar')), 'the world only')
+    assert.equal((await restore(b!.id, 'all')).status, 200)
+    assert.ok(!existsSync(path.join(paper.folder, 'plugins')), 'everything')
+
+    const aside = (await backups(paper.id)).list.filter((x) => x.kind === 'aside')
+    assert.deepEqual(aside.map((x) => x.what), ['all', 'world'])
+    assert.equal((await restore(aside[1]!.id, 'world')).status, 200)
+    assert.equal(read(world(paper, 'region', 'r.0.0.mca')), 'ruin')
+    assert.ok(existsSync(world(paper, 'new.dat')))
+    assert.equal((await restore(aside[0]!.id, 'all')).status, 200)
+    assert.ok(existsSync(path.join(paper.folder, 'plugins', 'x.jar')))
+  })
+
+  test('a damaged backup changes nothing, and a restore that fails halfway is undone', async () => {
+    const b = (await backups(paper.id)).list.find((x) => x.kind === 'user')!
+    const row = p.panel.manager.backups.find(paper.id, b.id)
+    const good = readFileSync(row.path)
+    const before = readdirSync(paper.folder).sort()
+    writeFileSync(row.path, Buffer.concat([good.subarray(0, good.length - 30), Buffer.alloc(30)]))
+    const res = await p.client.call('PUT', `/api/servers/${paper.id}/backups/${b.id}/restore`, { what: 'all' })
+    assert.match(res.body.message, /damaged/)
+    writeFileSync(row.path, good)
+    assert.deepEqual(readdirSync(paper.folder).sort(), before)
+    assert.equal(read(world(paper, 'region', 'r.0.0.mca')), 'house')
+    if (process.platform === 'win32') {
+      // Windows will not move a folder while a program is working inside it
+      const busy = spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)'], { cwd: path.join(paper.folder, 'plugins'), stdio: 'ignore' })
+      await new Promise((r) => setTimeout(r, 300))
+      const half = await p.client.call('PUT', `/api/servers/${paper.id}/backups/${b.id}/restore`, { what: 'all' })
+      assert.equal(half.status, 409, JSON.stringify(half.body))
+      assert.ok(existsSync(world(paper, 'level.dat')))
+      assert.ok(existsSync(path.join(paper.folder, 'plugins', 'x.jar')))
+      busy.kill()
+      await new Promise((r) => busy.once('close', r))
+    }
+  })
+
+  test('changing plugins makes one backup first, and only after the server was played', async () => {
+    const put = (name: string) =>
+      fetch(`${p.client.base}/api/servers/${paper.id}/mods/${name}`, {
+        method: 'PUT', body: new Uint8Array(fakeJar({ 'plugin.yml': `name: ${name}\n` })), headers: { 'Content-Type': 'application/octet-stream', cookie: p.client.cookie },
+      })
+    const count = async () => (await backups(paper.id)).list.filter((b) => b.kind === 'change').length
+    assert.deepEqual((await Promise.all([put('a.jar'), put('b.jar'), put('c.jar')])).map((r) => r.status), [200, 200, 200])
+    const once = await count()
+    assert.ok(once <= 1)
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    await act(paper.id, 'stop')
+    await p.client.waitFor(paper.id, 'stopped')
+    await Promise.all([put('d.jar'), put('e.jar')])
+    await put('f.jar')
+    assert.equal(await count(), once + 1)
+  })
+
+  test('only automatic backups are cleaned up', async () => {
+    const m = p.panel.manager
+    const kinds = async () => (await backups(paper.id)).list.map((b) => b.kind)
+    const before = (await kinds()).filter((k) => k !== 'scheduled').length
+    const row = (await p.client.server(paper.id)) as unknown as ServerRow
+    for (let i = 0; i < 3; i++) {
+      await m.backups.make({ ...row, build: null } as ServerRow, m.runner(paper.id), 'scheduled', 'Automatic', 'world', { signal: new AbortController().signal, step() {} })
+    }
+    await m.backups.prune(paper.id, 2)
+    assert.equal((await kinds()).filter((k) => k === 'scheduled').length, 2)
+    assert.equal((await kinds()).filter((k) => k !== 'scheduled').length, before)
+  })
+
+  test('a server goes to Trash and comes back, even if its folder name and port are taken', async () => {
+    const s = await make({ name: 'Bin', type: 'vanilla' })
+    await p.client.waitFor(s.id, 'stopped')
+    mkdirSync(path.join(s.folder, 'world'))
+    writeFileSync(path.join(s.folder, 'world', 'level.dat'), 'mine')
+    await p.client.call('POST', `/api/servers/${s.id}/backups`, { name: 'Keep' })
+    assert.equal((await p.client.call('DELETE', `/api/servers/${s.id}`)).status, 200)
+    assert.ok(!existsSync(s.folder))
+    assert.equal((await p.client.call('GET', `/api/servers/${s.id}/mods`)).status, 404)
+    const other = await make({ name: 'Bin', type: 'vanilla' })
+    await p.client.waitFor(other.id, 'stopped')
+    assert.equal(other.port, s.port)
+    const [t] = ((await p.client.call('GET', '/api/trash')).body as TrashInfo[]).filter((x) => x.id === s.id)
+    assert.ok(t!.size > 0)
+    const back = (await p.client.call('PUT', `/api/trash/${s.id}`)).body as ServerInfo
+    assert.notEqual(back.folder, other.folder)
+    assert.notEqual(back.port, other.port)
+    assert.match(read(path.join(back.folder, 'server.properties')), new RegExp(`server-port=${back.port}`))
+    assert.equal(read(path.join(back.folder, 'world', 'level.dat')), 'mine')
+    assert.equal((await backups(s.id)).list[0]!.there, true)
+
+    assert.equal((await p.client.call('DELETE', `/api/trash/${s.id}`)).status, 404, 'only what is in Trash')
+    await p.client.call('DELETE', `/api/servers/${s.id}`)
+    assert.equal((await p.client.call('DELETE', `/api/trash/${s.id}`)).status, 200)
+    assert.ok(!existsSync(path.join(dataDir, 'backups', s.id)))
+    assert.ok(existsSync(other.folder))
+  })
+
   test('a port that is in use is reported before starting', async () => {
     const other = net.createServer()
     await new Promise<void>((r) => other.listen(paper.port, r))
@@ -448,7 +626,6 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     web.damage.clear()
     await act(s.id, 'retry')
     await p.client.waitFor(s.id, 'stopped')
-    assert.equal((await p.client.call('DELETE', `/api/servers/${s.id}`)).status, 409, 'a working server cannot be removed this way')
   })
 
   test('a failed server can be removed, and its files are kept aside', async () => {

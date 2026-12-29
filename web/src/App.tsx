@@ -6,6 +6,7 @@ import { Entry } from './Entry.tsx'
 import { useServers } from './live.ts'
 import { NewServer } from './NewServer.tsx'
 import { ServerPage, TYPE_NAMES } from './ServerPage.tsx'
+import { TrashPage } from './TrashPage.tsx'
 import { Button } from './ui.tsx'
 
 const dot = (s: ServerInfo) =>
@@ -31,7 +32,8 @@ function Home() {
 
   if (!servers) return <p className="p-10 text-dim">{connected ? 'Loading' : 'The panel is not answering. Check that it is still open on the laptop.'}</p>
   const current = servers.find((s) => s.id === page) ?? servers[0]
-  const making = page === 'new' || !current
+  const trash = page === 'trash'
+  const making = !trash && (page === 'new' || !current)
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:flex-row">
@@ -42,7 +44,7 @@ function Home() {
         </div>
         <div className="flex gap-2 overflow-x-auto p-1 lg:flex-col lg:overflow-visible lg:p-0">
           {servers.map((s) => (
-            <button key={s.id} type="button" aria-current={!making && s.id === current?.id ? 'page' : undefined} onClick={() => go(s.id)}
+            <button key={s.id} type="button" aria-current={!making && !trash && s.id === current?.id ? 'page' : undefined} onClick={() => go(s.id)}
               className="flex min-h-16 shrink-0 items-center gap-3 px-3 py-2 text-left aria-[current]:bg-raised">
               <span className={`size-3.5 shrink-0 ${dot(s)}`} />
               <span className="min-w-0">
@@ -55,6 +57,7 @@ function Home() {
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" strokeWidth="2"><path d="M7 0v14M0 7h14" /></svg>
             New server
           </button>
+          <button type="button" aria-current={trash ? 'page' : undefined} onClick={() => go('trash')} className="min-h-12 shrink-0 px-3 text-left text-dim aria-[current]:bg-raised">Trash</button>
         </div>
         {machine && (
           <div className="mt-auto hidden flex-col gap-2 px-3 text-sm text-dim lg:flex">
@@ -65,10 +68,12 @@ function Home() {
       </nav>
       <div className="flex min-w-0 flex-1 flex-col lg:overflow-y-auto">
         {!connected && <p role="alert" className="bg-bad px-5 py-3 md:px-10">Lost contact with the panel. Trying again.</p>}
-        {making ? (
+        {trash ? (
+          <TrashPage onBack={() => go(current?.id ?? '')} onOpen={go} />
+        ) : making ? (
           <NewServer onMade={go} onBack={current && (() => go(current.id))} />
         ) : (
-          <ServerPage key={current.id} server={current} machine={machine} />
+          <ServerPage key={current!.id} server={current!} machine={machine} />
         )}
       </div>
     </div>

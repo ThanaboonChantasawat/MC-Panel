@@ -18,7 +18,10 @@
     "@fastify/cookie": "^11.1.6",
     "@fastify/static": "^11.0.0",
     "fastify": "^5.12.10",
-    "yauzl": "^3.4.0"
+    "smol-toml": "^1.9.1",
+    "yaml": "^2.9.1",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
   },
   "devDependencies": {
     "@fontsource/chakra-petch": "^6.0.1",
@@ -30,6 +33,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/yauzl": "^3.4.0",
+    "@types/yazl": "^3.3.1",
     "@vitejs/plugin-react": "^6.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

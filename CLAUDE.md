@@ -74,16 +74,16 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [ ] Datapacks: drag a .zip, turn on/off, change the order (see below). Modrinth search comes in Phase 3
 - [x] Forge (the panel runs the installer)
 - [ ] NeoForge, the same way as Forge (`server/installer.ts`)
-- [ ] World backups: manual, scheduled, keep the latest N
-- [ ] Automatic backup of world + mods + config before any mod, plugin or version change, with one-click undo
-- [ ] "Save this point": a named backup made from the phone while playing
-- [ ] Restore a world from a backup
+- [x] World backups: manual, scheduled, keep the latest N
+- [x] Automatic backup of world + mods + config before any mod, plugin or version change, with one-click undo
+- [x] "Save this point": a named backup made from the phone while playing
+- [x] Restore a world from a backup (`server/backups.ts`). Checked for real on Paper 1.21.1, Forge 1.20.1 and 26.4.1
 - [ ] Edit `server.properties` and mod/plugin config files, as a form or as text, with search across all files (see below)
 - [ ] "Make zip for friends": the mods friends must install, leaving out server-only ones
 - [ ] A page that explains how to let friends in from outside (see `docs/api-notes.md`)
 - [ ] Command suggestions in the console, including commands from mods and plugins (see below)
 - [ ] Starter mods/plugins added when a server is created, chosen by server type (see below)
-- [ ] Delete a server: move it to Trash, put it back, or delete it forever
+- [x] Delete a server: move it to Trash, put it back, or delete it forever
 - [ ] Import an existing server by choosing its folder
 - [ ] Bring in a single-player or Essential world: drag the world folder as a .zip, fit it to the server type and version, and list the
   mods it needs that are missing. Work on a copy

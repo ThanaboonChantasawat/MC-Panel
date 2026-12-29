@@ -101,14 +101,17 @@ export class Mods {
   private dir: string
   /** Throws when files may not be changed now, because a running server has them open */
   private guard: () => void
+  /** Makes a way back before the first change */
+  private before: () => Promise<void>
   private cache = new Map<string, { stamp: string; facts: JarFacts }>()
 
-  constructor(type: ServerType, folder: string, guard: () => void) {
+  constructor(type: ServerType, folder: string, guard: () => void, before: () => Promise<void> = async () => {}) {
     const place = PLACES[type]
     if (!place) throw new UserError('A Vanilla server cannot load mods. Make a Forge or Fabric server instead.', 409)
     this.place = place
     this.dir = path.join(folder, place.folder)
     this.guard = guard
+    this.before = before
   }
 
   private async facts(file: string): Promise<{ facts: JarFacts; size: number }> {
@@ -188,6 +191,7 @@ export class Mods {
         const made = facts.kinds.map((k) => KIND_NAMES[k]).join(' or ')
         throw new UserError(`${titleOf(facts, name)} is made for ${made}, not ${KIND_NAMES[this.place.kind]}. Look for a ${KIND_NAMES[this.place.kind]} version.`)
       }
+      await this.before()
       const turnedOff = await this.turnOffTwins(name, facts.ids)
       await this.move(part, name)
       return { name: titleOf(facts, name), turnedOff, unknown: facts.kinds.length === 0, clientOnly: facts.clientOnly }
@@ -204,6 +208,7 @@ export class Mods {
     // Matched against the folder's own list, so a made-up name can never reach another folder
     if (!(await this.files()).includes(file)) throw new UserError('That file is no longer there. Reload the page.', 404)
     if (isOn(file) === on) return { turnedOff: [] }
+    await this.before()
     if (!on) {
       await this.move(file, `${file}${OFF}`)
       return { turnedOff: [] }

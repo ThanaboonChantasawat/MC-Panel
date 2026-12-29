@@ -54,6 +54,24 @@ export async function writeProperties(folder: string, values: Record<string, str
   )
 }
 
+const decodeProperty = (s: string) => s.replace(/\\(u([0-9a-fA-F]{4})|.)/g, (_, c: string, hex?: string) => (hex ? String.fromCharCode(parseInt(hex, 16)) : ({ n: '\n', t: '\t', r: '\r' }[c] ?? c)))
+
+export async function readProperty(folder: string, key: string): Promise<string | null> {
+  const text = await readFile(path.join(folder, 'server.properties'), 'utf8').catch(() => '')
+  const safe = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const value = new RegExp(`^[ \\t]*${safe}[ \\t]*[=:][ \\t]*(.*?)\\r?$`, 'm').exec(text)?.[1]
+  return value === undefined ? null : decodeProperty(value)
+}
+
+/** Changes one value and leaves the rest of the file as it is */
+export async function setProperty(folder: string, key: string, value: string) {
+  const file = path.join(folder, 'server.properties')
+  const text = await readFile(file, 'utf8').catch(() => '')
+  const line = new RegExp(`^([ \\t]*${key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[ \\t]*[=:][ \\t]*).*?(\\r?)$`, 'm')
+  const next = line.test(text) ? text.replace(line, (_, a: string, b: string) => a + encodeProperty(value) + b) : `${text}${text && !text.endsWith('\n') ? '\n' : ''}${key}=${encodeProperty(value)}\n`
+  await writeFile(file, next)
+}
+
 /** The port in the file wins, because the owner may have changed it by hand */
 export async function readPort(folder: string): Promise<number | null> {
   const text = await readFile(path.join(folder, 'server.properties'), 'latin1').catch(() => '')

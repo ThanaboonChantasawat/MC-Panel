@@ -1,19 +1,21 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, statfs, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { Machine, NewServer, ServerInfo } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo } from '../shared/types.ts'
+import { Backups, move, type Step } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
 import { download } from './download.ts'
 import { messageOf, UserError } from './errors.ts'
-import { checkRoot, freeFolder, lanAddresses, portFree, readPort, writeProperties } from './files.ts'
+import { checkRoot, freeFolder, lanAddresses, portFree, readPort, setProperty, writeProperties } from './files.ts'
 import { runInstaller } from './installer.ts'
 import { JavaStore } from './java.ts'
 import { Mods } from './mods.ts'
 import { Runner, type RunnerOptions } from './runner.ts'
 import { Sources, type Urls } from './sources.ts'
+import { filesUnder } from './zip.ts'
 
 const GB = 1024 ** 3
 const FIRST_PORT = 25565
@@ -25,7 +27,15 @@ interface Entry {
   mods: Mods | null
   /** True from the moment Play is pressed until Java exists, so two presses cannot start it twice */
   preparing: boolean
+  /** The one thing being done to its files right now. Nothing else may touch them, and Play waits */
+  job: { text: string; progress: number | null; stop: AbortController; done: Promise<unknown> } | null
+  /** Set while a backup before a change is being made, so many changes at once share it */
+  safety: Promise<void> | null
 }
+
+const HOUR = 3_600_000
+const PLAYING = 'playing'
+const PLAN: BackupPlan = { every: 3, keep: 10 }
 
 export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string] }> {
   readonly sources: Sources
@@ -34,6 +44,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private runnerOptions: RunnerOptions
   private entries = new Map<string, Entry>()
   private closing = false
+  readonly backups: Backups
+  private clock: NodeJS.Timeout
   private stopInstallers = new AbortController()
 
   constructor(db: Db, dataDir: string, urls?: Urls, runnerOptions: RunnerOptions = {}) {
@@ -51,6 +63,10 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       }
       this.track(row)
     }
+    this.backups = new Backups(db, dataDir)
+    void this.backups.tidy(db.servers()).catch(() => {})
+    this.clock = setInterval(() => this.tick(), 60_000)
+    this.clock.unref()
   }
 
   get defaultRoot() {
@@ -82,28 +98,35 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   }
 
   private track(row: ServerRow): Entry {
-    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, mods: null, preparing: false }
+    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, mods: null, preparing: false, job: null, safety: null }
     this.entries.set(row.id, entry)
     let wasRunning = false
     entry.runner.on('change', () => {
       if (entry.runner.status === 'running' && !wasRunning) {
         entry.row.lastPlayed = new Date().toISOString()
         this.db.saveServer(entry.row)
+        // The world keeps changing from here on, so no backup made earlier or meanwhile counts as the way back
+        this.db.set(`since:${row.id}`, PLAYING)
       }
       wasRunning = entry.runner.status === 'running'
       this.changed(entry)
+    })
+    // A copy made while the server was going down cannot be trusted
+    entry.runner.on('ended', () => {
+      entry.job?.stop.abort()
+      if (!this.closing && this.db.get(`since:${row.id}`) === PLAYING) this.db.set(`since:${row.id}`, new Date().toISOString())
     })
     return entry
   }
 
   private changed(entry: Entry) {
-    if (this.entries.has(entry.row.id)) this.emit('change', this.info(entry))
+    if (this.entries.has(entry.row.id) && entry.row.state !== 'trashed') this.emit('change', this.info(entry))
   }
 
-  private info({ row, runner, install, preparing }: Entry): ServerInfo {
+  private info({ row, runner, install, preparing, job }: Entry): ServerInfo {
     const { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed } = row
-    const base = { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck }
-    if (row.state !== 'ready') {
+    const base = { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, job: job && { text: job.text, progress: job.progress } }
+    if (row.state === 'installing' || row.state === 'failed') {
       return { ...base, status: row.state, phase: install?.phase ?? '', progress: install ? Math.round(install.progress) : null, problem: row.problem }
     }
     if (preparing) return { ...base, status: 'starting', phase: install?.phase ?? 'Getting ready', progress: 2, problem: null }
@@ -112,12 +135,16 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   private entry(id: string): Entry {
     const e = this.entries.get(id)
-    if (!e) throw new UserError('That server does not exist.', 404)
+    if (!e || e.row.state === 'trashed') throw new UserError('That server does not exist.', 404)
     return e
   }
 
+  private shown() {
+    return [...this.entries.values()].filter((e) => e.row.state !== 'trashed')
+  }
+
   list(): ServerInfo[] {
-    return [...this.entries.values()].map((e) => this.info(e))
+    return this.shown().map((e) => this.info(e))
   }
   get(id: string): ServerInfo {
     return this.info(this.entry(id))
@@ -128,11 +155,203 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   mods(id: string): Mods {
     const entry = this.entry(id)
-    entry.mods ??= new Mods(entry.row.type, entry.row.folder, () => {
-      if (entry.row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
-      if (entry.runner.alive || entry.preparing) throw new UserError('Stop the server first. It keeps these files open while it is on.', 409)
-    })
+    entry.mods ??= new Mods(entry.row.type, entry.row.folder, () => this.mustBeOff(entry), () => this.safety(entry, `Before changing ${entry.row.type === 'paper' ? 'plugins' : 'mods'}`))
     return entry.mods
+  }
+
+  /** Files may only be changed while Java does not have them open and nothing else is working on them */
+  private mustBeOff(entry: Entry, own = false) {
+    if (entry.row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
+    if (entry.runner.alive || entry.preparing) throw new UserError('Stop the server first. It keeps these files open while it is on.', 409)
+    if (entry.job && !own) throw new UserError(`Wait a moment. ${entry.job.text}.`, 409)
+  }
+
+  /** Runs something that works on a server's files, one at a time, and shows how far it is */
+  private async run<T>(entry: Entry, text: string, work: (s: Step) => Promise<T>): Promise<T> {
+    if (this.closing) throw new UserError('The panel is closing.', 409)
+    if (entry.job) throw new UserError(`Wait a moment. ${entry.job.text}.`, 409)
+    if (entry.preparing) throw new UserError('Wait until the server is on, then try again.', 409)
+    const stop = new AbortController()
+    let last = 0
+    const job: NonNullable<Entry['job']> = { text, progress: null, stop, done: Promise.resolve() }
+    const step: Step['step'] = (phase, fraction) => {
+      const same = job.text === phase
+      job.text = phase
+      job.progress = fraction === undefined ? null : Math.round(fraction * 100)
+      if (same && Date.now() - last < 250) return
+      last = Date.now()
+      this.changed(entry)
+    }
+    entry.job = job
+    this.changed(entry)
+    const going = work({ signal: stop.signal, step })
+    job.done = going.catch(() => {})
+    try {
+      return await going
+    } finally {
+      entry.job = null
+      if (!this.closing) this.changed(entry)
+    }
+  }
+
+  // Backups
+
+  private plan(id: string): BackupPlan {
+    return { ...PLAN, ...JSON.parse(this.db.get(`backups:${id}`) ?? '{}') }
+  }
+  setPlan(id: string, plan: BackupPlan) {
+    this.entry(id)
+    this.db.set(`backups:${id}`, JSON.stringify(plan))
+  }
+
+  async listBackups(id: string): Promise<BackupList> {
+    const { row } = this.entry(id)
+    const disk = await statfs(row.folder).catch(() => null)
+    const list = this.db.backups(id).map(({ id, made, kind, name, what, size, note, copied, path: p }): BackupInfo => ({ id, made, kind, name, what, size, note, copied, there: existsSync(p) }))
+    return { ...this.plan(id), list, freeBytes: disk ? disk.bavail * disk.bsize : 0 }
+  }
+
+  backUp(id: string, name: string) {
+    const entry = this.entry(id)
+    if (entry.row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
+    if (entry.runner.alive && entry.runner.status !== 'running') throw new UserError('Wait until the server is fully on or off, then make the backup.', 409)
+    return this.run(entry, 'Getting the backup ready', (s) => this.backups.make(entry.row, entry.runner, 'user', name.trim() || 'Made by you', 'all', s))
+  }
+
+  async restore(id: string, backup: string, what: 'world' | 'all') {
+    const entry = this.entry(id)
+    this.mustBeOff(entry)
+    const b = this.backups.find(id, backup)
+    await this.run(entry, 'Getting the backup ready', (s) => this.backups.restore(entry.row, b, what, s))
+    // What is there now is not what any earlier safety backup holds
+    this.db.set(`since:${id}`, new Date().toISOString())
+    entry.runner.say(`${what === 'all' ? 'The world, mods and settings were' : 'The world was'} put back from the backup "${b.name}". What was there before is kept under Backups.`)
+  }
+
+  async removeBackup(id: string, backup: string) {
+    const entry = this.entry(id)
+    if (entry.job) throw new UserError(`Wait a moment. ${entry.job.text}.`, 409)
+    await this.backups.remove(id, backup)
+  }
+
+  /**
+   * Makes a full backup before a change, unless the server has not been on since the last one: then that one still
+   * holds the world as it is, and is the better point to go back to
+   */
+  async safety(entry: Entry, name: string): Promise<void> {
+    if (entry.safety) return entry.safety
+    const since = this.db.get(`since:${entry.row.id}`)
+    // Never played, so there is nothing to lose
+    if (!since) return
+    // The panel was closed the hard way while the server was on
+    if (since === PLAYING) this.db.set(`since:${entry.row.id}`, new Date().toISOString())
+    if (this.db.backups(entry.row.id).some((b) => b.what === 'all' && b.kind !== 'aside' && since !== PLAYING && b.made > since && existsSync(b.path))) return
+    entry.safety = this.run(entry, 'Getting the backup ready', async (s) => {
+      await this.backups.make(entry.row, entry.runner, 'change', name, 'all', s)
+    }).finally(() => (entry.safety = null))
+    return entry.safety
+  }
+
+  /** Once a minute: makes the backups that are due */
+  private tick() {
+    for (const entry of this.shown()) {
+      const { row, runner } = entry
+      const { every, keep } = this.plan(row.id)
+      if (!every || runner.status !== 'running' || entry.job || this.closing) continue
+      const last = this.db.backups(row.id).find((b) => b.kind !== 'aside')?.made ?? ''
+      const from = Math.max(Date.parse(last) || 0, Date.parse(row.lastPlayed ?? '') || 0)
+      if (Date.now() - from < every * HOUR) continue
+      this.run(entry, 'Getting the backup ready', async (s) => {
+        await this.backups.make(row, runner, 'scheduled', 'Automatic', 'world', s)
+        await this.backups.prune(row.id, keep)
+      }).catch((e) => runner.say(`The automatic backup did not work. ${messageOf(e)}`))
+    }
+  }
+
+  // Trash
+
+  private trashOf(id: string): { from: string; at: string; state: ServerRow['state'] } {
+    return JSON.parse(this.db.get(`trash:${id}`) ?? 'null') ?? { from: '', at: '', state: 'ready' }
+  }
+
+  /** Moves the whole folder to a _trash folder beside it. Nothing is deleted */
+  async trash(id: string) {
+    const entry = this.entry(id)
+    const { row } = entry
+    if (row.state === 'installing') throw new UserError('Wait until the installation has finished.', 409)
+    if (row.state === 'ready') this.mustBeOff(entry)
+    await this.run(entry, 'Moving to Trash', async () => {
+      const at = new Date().toISOString()
+      const to = path.join(path.dirname(row.folder), '_trash', `${path.basename(row.folder)} ${Date.now()}`)
+      if (existsSync(row.folder)) await move(row.folder, to)
+      this.db.set(`trash:${id}`, JSON.stringify({ from: row.folder, at, state: row.state }))
+      // Files set aside by a restore moved along with the folder
+      for (const b of this.db.backups(id)) if (b.kind === 'aside') this.db.setBackup(b.id, { path: path.join(to, path.relative(row.folder, b.path)) })
+      Object.assign(row, { folder: to, state: 'trashed' })
+      this.db.saveServer(row)
+    })
+    entry.mods = null
+    this.emit('gone', id)
+  }
+
+  private trashed(id: string): Entry {
+    const e = this.entries.get(id)
+    if (e?.row.state !== 'trashed') throw new UserError('That server is not in Trash.', 404)
+    return e
+  }
+
+  async listTrash(): Promise<TrashInfo[]> {
+    const all = [...this.entries.values()].filter((e) => e.row.state === 'trashed')
+    return Promise.all(
+      all.map(async ({ row }) => {
+        const files = await filesUnder(path.dirname(row.folder), path.basename(row.folder), true)
+        const own = files.reduce((n, f) => n + f.size, 0)
+        const saved = this.db.backups(row.id).filter((b) => b.kind !== 'aside').reduce((n, b) => n + b.size, 0)
+        return { id: row.id, name: row.name, type: row.type, version: row.version, at: this.trashOf(row.id).at, size: own + saved, folder: row.folder }
+      }),
+    )
+  }
+
+  async putBack(id: string): Promise<ServerInfo> {
+    const entry = this.trashed(id)
+    const { row } = entry
+    const { from, state } = this.trashOf(id)
+    const others = this.shown().map((e) => e.row)
+    const to = existsSync(from) || others.some((r) => r.folder.toLowerCase() === from.toLowerCase()) ? freeFolder(path.dirname(from), path.basename(from), others.map((r) => r.folder)) : from
+    const old = row.folder
+    if (existsSync(old)) await move(old, to)
+    for (const b of this.db.backups(id)) if (b.kind === 'aside') this.db.setBackup(b.id, { path: path.join(to, path.relative(old, b.path)) })
+    Object.assign(row, { folder: to, state })
+    // Another server may have been given its port in the meantime
+    if (others.some((r) => r.port === row.port)) {
+      row.port = this.nextPort()
+      if (existsSync(path.join(to, 'server.properties'))) await setProperty(to, 'server-port', String(row.port))
+    }
+    this.db.saveServer(row)
+    this.db.unset(`trash:${id}`)
+    entry.mods = null
+    this.changed(entry)
+    return this.info(entry)
+  }
+
+  async deleteForever(id: string) {
+    const { row } = this.trashed(id)
+    const full = path.resolve(row.folder)
+    // Checked again here, because this cannot be undone
+    if (path.basename(path.dirname(full)) !== '_trash' || path.parse(full).root === full) throw new UserError('This folder is not in Trash, so it was left alone.', 409)
+    await rm(full, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {
+      throw new UserError('Some files are in use by another program. Close it and try again.', 409)
+    })
+    await this.backups.removeAll(id)
+    this.entries.delete(id)
+    this.db.forget(id)
+  }
+
+  private nextPort() {
+    const taken = new Set(this.shown().map((e) => e.row.port))
+    let port = FIRST_PORT
+    while (taken.has(port)) port++
+    return port
   }
 
   async create(input: NewServer): Promise<ServerInfo> {
@@ -143,13 +362,11 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
     // Nothing may wait between choosing the port and folder and saving them, or two new servers could get the same ones
     const rows = [...this.entries.values()].map((e) => e.row)
-    const taken = new Set(rows.map((r) => r.port))
-    let port = FIRST_PORT
-    while (taken.has(port)) port++
+    const port = this.nextPort()
     const max = Math.min(input.type === 'forge' ? 6 : 4, this.machine().maxServerGb)
     const row: ServerRow = {
       id: randomUUID(), name, type: input.type, version: input.version, java: found.java, jar: found.jar,
-      minRam: Math.min(2, max), maxRam: max, port, folder: freeFolder(this.root, name, rows.map((r) => r.folder)), state: 'installing', problem: null, lastPlayed: null,
+      minRam: Math.min(2, max), maxRam: max, port, folder: freeFolder(this.root, name, rows.map((r) => r.folder)), state: 'installing', problem: null, lastPlayed: null, build: null,
     }
     this.db.addServer(row)
     const entry = this.track(row)
@@ -222,20 +439,6 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     this.changed(entry)
   }
 
-  /** Clears away a server that never finished installing. The files are moved aside, not deleted */
-  async discard(id: string) {
-    const entry = this.entry(id)
-    if (entry.row.state !== 'failed') throw new UserError('Only a server that did not finish installing can be removed here.', 409)
-    if (existsSync(entry.row.folder)) {
-      const trash = path.join(path.dirname(entry.row.folder), '_trash')
-      await mkdir(trash, { recursive: true })
-      await rename(entry.row.folder, path.join(trash, `${path.basename(entry.row.folder)} ${Date.now()}`))
-    }
-    this.entries.delete(id)
-    this.db.removeServer(id)
-    this.emit('gone', id)
-  }
-
   update(id: string, change: { name?: string; minRam?: number; maxRam?: number }): ServerInfo {
     const entry = this.entry(id)
     const name = change.name?.trim() ?? entry.row.name
@@ -257,6 +460,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     if (this.closing) throw new UserError('The panel is closing.', 409)
     if (row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
     if (runner.alive || entry.preparing) throw new UserError('This server is already on.', 409)
+    if (entry.job) throw new UserError(`Wait a moment. ${entry.job.text}.`, 409)
     entry.preparing = true
     this.changed(entry)
     try {
@@ -290,9 +494,20 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     }
   }
 
+  /** Stops cleanly. A backup that is being made is given up first, because the world is about to change */
+  async stop(id: string) {
+    const entry = this.entry(id)
+    if (!entry.runner.alive) throw new UserError('The server is already off.', 409)
+    if (entry.job) {
+      entry.job.stop.abort()
+      await entry.job.done
+    }
+    if (entry.runner.alive) entry.runner.stop()
+  }
+
   async restart(id: string) {
     const { runner } = this.entry(id)
-    runner.stop()
+    await this.stop(id)
     if (await runner.ended(10 * 60_000)) await this.start(id)
   }
 
@@ -300,6 +515,13 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   async close(ms = 90_000) {
     this.closing = true
     this.stopInstallers.abort()
+    clearInterval(this.clock)
+    await Promise.all(
+      [...this.entries.values()].map((e) => {
+        e.job?.stop.abort()
+        return e.job?.done
+      }),
+    )
     const on = [...this.entries.values()].map((e) => e.runner).filter((r) => r.alive)
     for (const r of on) r.stop()
     await Promise.all(on.map((r) => r.ended(ms)))
