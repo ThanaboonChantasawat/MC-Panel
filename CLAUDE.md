@@ -12,14 +12,14 @@ Goal: no switching between machines, no typing commands, no copying files across
 
 ## Status
 
-Phase 1 is written. Forge was moved up from Phase 2 at the owner's request, and it is what the owner cares about most.
-The automated tests use stand-ins for the download sites and for the Minecraft server, and also run on Windows.
-Tried for real on 29 December 2026 on the owner's Windows 11 PC (32 GB, not the laptop): Forge 1.18.2, 1.20.1, 1.21.1 and 26.4.1, and
-Paper 1.21.1. Each was installed, started, sent a Thai chat line, stopped and started again, in a folder with Thai letters and a space.
-Dragging mods onto the page (Phase 2) was tried the same day with real mods on Forge 1.20.1 and 1.21.1, and LuckPerms on Paper 1.21.1.
+All three phases are written. Forge is what the owner cares about most. What is left is trying it on the laptop, and the "Later" list.
+The automated tests use stand-ins for the download sites, Discord and the Minecraft server, and also run on Windows.
+Tried for real on 29 and 30 December 2026 on the owner's Windows 11 PC (32 GB, not the laptop), in a folder with Thai letters and a space:
+every type installs, starts, is backed up while on, stops, is restored and starts again (Vanilla, Fabric, NeoForge and Paper 1.21.1, Forge
+1.20.1, Arclight 1.21.1 on NeoForge and Fabric). Also map, tools, mod updates in a copy, players with a stand-in player, and a Java ended from outside.
 Forge silently skips a Fabric jar, so the panel refuses wrong-loader files itself. Mods can only be changed while the server is off.
-**Not tried yet:** Vanilla and Fabric for real, a player joining from another computer, the laptop itself, `start.bat`,
-and closing its window with Ctrl+C or X while a server is on.
+**Not tried yet:** the laptop itself, a real player joining, a Server Pack from CurseForge, dragging with a real mouse, `start.bat`, opening with
+Windows, closing the window with Ctrl+C or X while a server is on, a real Discord webhook, a second drive, and battery readings.
 **Known gap:** a download that crawls but never fully stops does not time out and cannot be cancelled. Trying IPv6 first avoids the one
 slow route seen so far. If an install crawls on the laptop, check whether it has working IPv6 first.
 

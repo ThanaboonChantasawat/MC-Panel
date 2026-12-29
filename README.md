@@ -2,8 +2,9 @@
 
 A website for your own Minecraft servers. It runs on the laptop that hosts them, and you use it from any device at home.
 
-**Now:** make Forge, Paper, Vanilla and Fabric servers, get the right Java automatically, start, stop, restart, live console, memory settings.
-The plan for the rest is in [CLAUDE.md](CLAUDE.md).
+It makes Forge, NeoForge, Fabric, Paper, Vanilla and Arclight (experimental) servers with the right Java, takes Server Packs, mods, plugins,
+datapacks and worlds by drag and drop, and has backups, players, a map, settings files and tools for finding out what is slow or broken.
+What has been tried and what has not is in [CLAUDE.md](CLAUDE.md).
 
 ## Start it on Windows
 
@@ -23,6 +24,11 @@ If Windows Firewall asks, allow **Node.js** and **Java** on **private** networks
 The On/Off button keeps a mod but stops the game from loading it. Turning off a mod that adds blocks or items removes them from the world.
 A backup is made before the first change after playing, so you can go back. Everyone who joins needs the same loader version and most of the same mods.
 
+## Useful on the laptop
+
+The page **This laptop** has a second copy of backups on another drive, messages on Discord, and opening the panel when you sign in to Windows.
+A server that crashes starts again by itself, up to 3 times in 15 minutes. You can turn that off in its **Settings**.
+
 ## Close it
 
 Press `Ctrl+C` in the window, then wait until it says it is done. Closing the window with X gives servers only a few seconds to save.
@@ -31,7 +37,7 @@ Press `Ctrl+C` in the window, then wait until it says it is done. Closing the wi
 
 - Do not open port 3000 on your router. This website is for your home network only.
 - Backups are in each server's **Backups** tab: made by hand, every 3 hours while the server is on, and before mods change.
-  They are kept in `data/backups/` on this computer, so a broken drive takes them too.
+  They are kept in `data/backups/` on this computer, so a broken drive takes them too, unless you set a **Second copy** on the page **This laptop**.
 - The panel's password and Java are in `data/`, which is never uploaded to GitHub.
 
 ## For developers
