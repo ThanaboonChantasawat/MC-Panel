@@ -67,8 +67,12 @@ Do not touch the system-wide Java or PATH.
 
 - Recommended and latest builds: `https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json`
 - Installer: `https://maven.minecraftforge.net/net/minecraftforge/forge/{mc}-{forge}/forge-{mc}-{forge}-installer.jar`
-- Install with `--installServer`. 1.17 to 1.20.x start through `win_args.txt`; newer ones also ship a `-shim.jar`.
-  Read the generated `run.bat` to learn the exact arguments, but do not run it
+- `{mc}-{forge}-installer.jar.sha1` beside it holds the hash
+- Checked on 29 December 2026 with 1.18.2, 1.20.1, 1.21.1 and 26.4.1: `--installServer` takes 30 to 60 seconds, exits with 0, and all of
+  them start with `java @user_jvm_args.txt @libraries/net/minecraftforge/forge/{mc}-{forge}/win_args.txt nogui`.
+  From 1.21.1 that file points to a `-shim.jar`; older ones list every library
+- Forge's site sits behind Cloudflare. From Thailand its IPv4 route was seen crawling at about 10 KB/s while IPv6 was fast, so the panel
+  tries IPv6 first (`server/download.ts`)
 - Some very old versions repeat the Minecraft version at the end of the file name
 
 ## Arclight (experimental)

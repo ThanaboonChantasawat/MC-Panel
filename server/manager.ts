@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdir, rename, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { Machine, NewServer, ServerInfo } from '../shared/types.ts'
@@ -9,6 +9,7 @@ import type { Db, ServerRow } from './db.ts'
 import { download } from './download.ts'
 import { messageOf, UserError } from './errors.ts'
 import { checkRoot, freeFolder, lanAddresses, portFree, readPort, writeProperties } from './files.ts'
+import { runInstaller } from './installer.ts'
 import { JavaStore } from './java.ts'
 import { Runner, type RunnerOptions } from './runner.ts'
 import { Sources, type Urls } from './sources.ts'
@@ -31,6 +32,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private runnerOptions: RunnerOptions
   private entries = new Map<string, Entry>()
   private closing = false
+  private stopInstallers = new AbortController()
 
   constructor(db: Db, dataDir: string, urls?: Urls, runnerOptions: RunnerOptions = {}) {
     super()
@@ -133,7 +135,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     const taken = new Set(rows.map((r) => r.port))
     let port = FIRST_PORT
     while (taken.has(port)) port++
-    const max = Math.min(4, this.machine().maxServerGb)
+    const max = Math.min(input.type === 'forge' ? 6 : 4, this.machine().maxServerGb)
     const row: ServerRow = {
       id: randomUUID(), name, type: input.type, version: input.version, java: found.java, jar: found.jar,
       minRam: Math.min(2, max), maxRam: max, port, folder: freeFolder(this.root, name, rows.map((r) => r.folder)), state: 'installing', problem: null, lastPlayed: null,
@@ -171,9 +173,26 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       row.jar = found.jar
       row.java = found.java
       await mkdir(row.folder, { recursive: true })
-      const label = { vanilla: 'Minecraft', paper: 'Paper', fabric: 'Fabric' }[row.type]
-      await download(found, path.join(row.folder, found.jar), (f) => step(`Downloading ${label} ${row.version}`, 5 + f * 45))
-      await this.java.ensure(row.java, (f) => step(`Downloading Java ${row.java}`, 50 + f * 40))
+      const label = { vanilla: 'Minecraft', paper: 'Paper', fabric: 'Fabric', forge: 'Forge' }[row.type]
+      // An installer takes longer than its download, so it gets the larger part of the bar
+      const [fileShare, javaShare] = found.installer ? [10, 30] : [45, 40]
+      const file = path.join(row.folder, found.installer ?? found.jar)
+      await download(found, file, (f) => step(`Downloading ${label} ${row.version}`, 5 + f * fileShare))
+      const java = await this.java.ensure(row.java, (f) => step(`Downloading Java ${row.java}`, 5 + fileShare + f * javaShare))
+      if (found.installer) {
+        const began = Date.now()
+        // The installer does not say how far it is, so the bar slows down as it nears the end
+        const tick = () => step(`Installing ${label} ${row.version}. This takes a minute or two`, 45 + 48 * (1 - Math.exp((began - Date.now()) / 40_000)))
+        tick()
+        const timer = setInterval(tick, 1000)
+        try {
+          await runInstaller(java, found.installer, row.folder, this.stopInstallers.signal)
+        } finally {
+          clearInterval(timer)
+        }
+        if (!existsSync(path.join(row.folder, found.jar))) throw new UserError(`The ${label} installer finished, but its start file is missing. Try again.`)
+        await rm(file, { force: true })
+      }
       step('Writing settings', 95)
       // The person ticked the EULA box on the New server page; create() refuses without it
       await writeFile(path.join(row.folder, 'eula.txt'), 'eula=true\n')
@@ -186,6 +205,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       row.problem = messageOf(e)
     }
     entry.install = null
+    // The database may be closed by now. The next start of the panel marks this server as not finished
+    if (this.closing) return
     this.db.saveServer(row)
     this.changed(entry)
   }
@@ -244,7 +265,11 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       runner.say(`Starting with ${row.maxRam} GB of memory and Java ${row.java}.`)
       const utf8 = ['file.encoding', 'stdout.encoding', 'stderr.encoding', 'sun.stdout.encoding', 'sun.stderr.encoding'].map((k) => `-D${k}=UTF-8`)
       entry.preparing = false
-      runner.start(java, [`-Xms${row.minRam}G`, `-Xmx${row.maxRam}G`, ...utf8, '-jar', row.jar, 'nogui'], row.folder)
+      const memory = [`-Xms${row.minRam}G`, `-Xmx${row.maxRam}G`]
+      // Forge starts from files of options. Memory comes after the owner's own file, so the setting in the panel wins
+      const own = existsSync(path.join(row.folder, 'user_jvm_args.txt')) ? ['@user_jvm_args.txt'] : []
+      const launch = row.jar.endsWith('.txt') ? [...own, ...memory, ...utf8, `@${row.jar}`] : [...memory, ...utf8, '-jar', row.jar]
+      runner.start(java, [...launch, 'nogui'], row.folder)
     } finally {
       entry.install = null
       if (entry.preparing) {
@@ -263,6 +288,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   /** Stops every server cleanly before the panel itself closes */
   async close(ms = 90_000) {
     this.closing = true
+    this.stopInstallers.abort()
     const on = [...this.entries.values()].map((e) => e.runner).filter((r) => r.alive)
     for (const r of on) r.stop()
     await Promise.all(on.map((r) => r.ended(ms)))

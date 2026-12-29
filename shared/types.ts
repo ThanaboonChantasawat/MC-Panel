@@ -1,4 +1,4 @@
-export const SERVER_TYPES = ['vanilla', 'paper', 'fabric'] as const
+export const SERVER_TYPES = ['vanilla', 'paper', 'fabric', 'forge'] as const
 export type ServerType = (typeof SERVER_TYPES)[number]
 
 export type Status = 'installing' | 'failed' | 'stopped' | 'starting' | 'running' | 'stopping'

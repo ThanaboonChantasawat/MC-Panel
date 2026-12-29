@@ -5,13 +5,14 @@ import { api } from './api.ts'
 import { Button, Problem } from './ui.tsx'
 
 const TYPES: { type: ServerType; name: string; why: string; friends: string }[] = [
+  { type: 'forge', name: 'Forge', why: 'Big mods and modpacks', friends: 'Friends need Forge and the same mods in their own game.' },
   { type: 'paper', name: 'Paper', why: 'Plugins, runs smoothly', friends: 'Friends join with the normal game. Nothing to install.' },
   { type: 'vanilla', name: 'Vanilla', why: 'The plain game', friends: 'Friends join with the normal game. Nothing to install.' },
   { type: 'fabric', name: 'Fabric', why: 'Light mods', friends: 'Friends join with the normal game until you add mods with new blocks or items.' },
 ]
 
 export function NewServer({ onMade, onBack }: { onMade: (id: string) => void; onBack?: () => void }) {
-  const [type, setType] = useState<ServerType>('paper')
+  const [type, setType] = useState<ServerType>('forge')
   const [name, setName] = useState('')
   const [picked, setPicked] = useState('')
   const [seed, setSeed] = useState('')
@@ -82,6 +83,7 @@ export function NewServer({ onMade, onBack }: { onMade: (id: string) => void; on
           <ol className="flex list-decimal flex-col gap-2 pl-5 text-soft">
             <li>{about.name} {version} is downloaded</li>
             <li>The right Java is added if the laptop doesn't have it</li>
+            {type === 'forge' && <li>Forge is installed, which takes a minute or two</li>}
             <li>You press Play</li>
           </ol>
           <p className="text-soft">{about.friends}</p>

@@ -83,6 +83,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
     if (area) return this.set({ phase: 'Almost ready', progress: 60 + Math.round(Number(area[1]) * 0.35) })
     if (/Preparing level|Preparing start region|Loading \d+ persistent chunks/.test(text)) return this.set({ phase: 'Opening the world', progress: 55 })
     if (/Starting minecraft server version/i.test(text)) return this.set({ phase: 'Loading the game', progress: 40 })
+    if (/ModLauncher running/.test(text)) return this.set({ phase: 'Loading mods', progress: 20 })
     if (/Loading \d+ mods|Downloading|Applying patches|Unpacking/i.test(text) && (this.progress ?? 0) < 25) this.set({ phase: 'Preparing files', progress: 25 })
   }
 

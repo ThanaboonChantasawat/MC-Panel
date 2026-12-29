@@ -2,7 +2,7 @@
 
 A website for your own Minecraft servers. It runs on the laptop that hosts them, and you use it from any device at home.
 
-**Now (Phase 1):** make Paper, Vanilla and Fabric servers, get the right Java automatically, start, stop, restart, live console, memory settings.
+**Now:** make Forge, Paper, Vanilla and Fabric servers, get the right Java automatically, start, stop, restart, live console, memory settings.
 The plan for the rest is in [CLAUDE.md](CLAUDE.md).
 
 ## Start it on Windows
@@ -13,6 +13,11 @@ The plan for the rest is in [CLAUDE.md](CLAUDE.md).
 4. On your PC or phone, open the address shown in the window, such as `http://192.168.1.50:3000`.
 
 If Windows Firewall asks, allow **Node.js** and **Java** on **private** networks.
+
+## Add mods to a Forge server
+
+Until mods can be dragged onto the page, stop the server and copy the `.jar` files into the `mods` folder inside the server's folder
+(shown under Settings). The folder appears after the first start. Everyone who joins needs the same Forge version and mods.
 
 ## Close it
 
@@ -30,5 +35,5 @@ Press `Ctrl+C` in the window, then wait until it says it is done. Closing the wi
 npm install
 npm run dev:server   # panel on port 3000
 npm run dev:web      # website with live reload on port 5173
-npm test             # the server tests need a JDK on Linux or macOS
+npm test             # the server tests need a JDK (any recent version), and are skipped without one
 ```

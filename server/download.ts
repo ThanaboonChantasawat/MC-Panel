@@ -1,10 +1,15 @@
 import { createHash } from 'node:crypto'
+import { setDefaultResultOrder } from 'node:dns'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { UserError } from './errors.ts'
+
+// Like browsers do. Forge's site was seen crawling at 10 KB/s over IPv4 from Thailand while IPv6 took a second.
+// Node falls back to IPv4 by itself when IPv6 does not connect
+setDefaultResultOrder('ipv6first')
 
 const USER_AGENT = 'mc-panel/0.1.0 (https://github.com/ThanaboonChantasawat/MC-Panel)'
 const STALL_MS = 60_000
@@ -21,6 +26,11 @@ async function request(url: string, signal: AbortSignal): Promise<Response> {
   }
   if (!res.ok) throw new UserError(`${hostOf(url)} answered with an error (${res.status}). Try again later.`, 502)
   return res
+}
+
+export async function getText(url: string): Promise<string> {
+  const res = await request(url, AbortSignal.timeout(20_000))
+  return (await res.text()).trim()
 }
 
 export async function getJson<T>(url: string): Promise<T> {

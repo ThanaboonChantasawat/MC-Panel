@@ -5,7 +5,7 @@ import { api } from './api.ts'
 import { useConsole } from './live.ts'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
 
-export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric' }
+export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', forge: 'Forge' }
 
 function lastPlayed(when: string | null) {
   if (!when) return 'Not played yet.'

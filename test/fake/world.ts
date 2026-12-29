@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
@@ -8,16 +8,22 @@ import path from 'node:path'
 
 export const tempDir = (name: string) => mkdtempSync(path.join(os.tmpdir(), `mc-panel-${name}-`))
 
-const has = (cmd: string) => {
+const WINDOWS = process.platform === 'win32'
+
+/** The JDK's bin folder. On Windows only a few of its programs are on the PATH, so Java is asked where it lives */
+function findJdk(): string | null {
   try {
-    execFileSync(cmd, ['-version'], { stdio: 'ignore' })
-    return true
+    const out = spawnSync('java', ['-XshowSettings:properties', '-version'], { encoding: 'utf8' }).stderr
+    const home = process.env.JAVA_HOME ?? /java\.home = (.+)/.exec(out)?.[1]?.trim()
+    const bin = home && path.join(home, 'bin')
+    return bin && existsSync(path.join(bin, WINDOWS ? 'jlink.exe' : 'jlink')) ? bin : null
   } catch {
-    return false
+    return null
   }
 }
-/** These tests need a JDK, and a Java package made with a shell script, so they run on Linux and macOS */
-export const canRun = process.platform !== 'win32' && has('javac')
+const JDK = findJdk()
+export const canRun = JDK !== null
+const jdk = (tool: string, args: string[]) => execFileSync(path.join(JDK!, tool), args, { stdio: 'pipe' })
 
 export interface FakeWeb {
   url: string
@@ -27,20 +33,26 @@ export interface FakeWeb {
   close: () => void
 }
 
-/** Stands in for Mojang, Paper, Fabric and Adoptium */
+/** Stands in for Mojang, Paper, Fabric, Forge and Adoptium */
 export async function fakeWeb(): Promise<FakeWeb> {
   const dir = tempDir('web')
-  execFileSync('javac', ['-d', dir, path.join(import.meta.dirname, 'FakeServer.java')])
-  const jarFile = path.join(dir, 'server.jar')
-  execFileSync('jar', ['cfe', jarFile, 'FakeServer', '-C', dir, 'FakeServer.class'])
-  const jar = readFileSync(jarFile)
+  const here = import.meta.dirname
+  jdk('javac', ['-d', dir, path.join(here, 'FakeServer.java'), path.join(here, 'FakeInstaller.java')])
+  const pack = (name: string, main: string) => {
+    const file = path.join(dir, name)
+    jdk('jar', ['cfe', file, main, '-C', dir, 'FakeServer.class', '-C', dir, 'FakeInstaller.class'])
+    return readFileSync(file)
+  }
+  const jar = pack('server.jar', 'FakeServer')
+  const installer = pack('installer.jar', 'FakeInstaller')
 
-  mkdirSync(path.join(dir, 'pkg', 'jdk-21+1-jre', 'bin'), { recursive: true })
-  const wrapper = path.join(dir, 'pkg', 'jdk-21+1-jre', 'bin', 'java')
-  writeFileSync(wrapper, '#!/bin/sh\nexec java "$@"\n')
-  chmodSync(wrapper, 0o755)
-  execFileSync('tar', ['-czf', path.join(dir, 'java.tar.gz'), '-C', path.join(dir, 'pkg'), '.'])
-  const java = readFileSync(path.join(dir, 'java.tar.gz'))
+  // A small real Java, packed the way Adoptium does it, so unpacking is tested too
+  const pkg = path.join(dir, 'pkg')
+  jdk('jlink', ['--add-modules', 'java.base', '--strip-debug', '--no-header-files', '--no-man-pages', '--output', path.join(pkg, 'jdk-21+1-jre')])
+  const javaName = WINDOWS ? 'jre.zip' : 'jre.tar.gz'
+  const tar = WINDOWS ? path.join(process.env.SystemRoot!, 'System32', 'tar.exe') : 'tar'
+  execFileSync(tar, ['-a', '-cf', path.join(dir, javaName), '-C', pkg, '.'])
+  const java = readFileSync(path.join(dir, javaName))
 
   const hash = (algo: string, b: Buffer) => createHash(algo).update(b).digest('hex')
   const hits: string[] = []
@@ -62,11 +74,19 @@ export async function fakeWeb(): Promise<FakeWeb> {
     '/v2/versions/game': () => [{ version: '26.5-snapshot-1', stable: false }, { version: '26.4.1', stable: true }, { version: '1.21.1', stable: true }],
     '/v2/versions/loader/1.21.1': () => [{ loader: { version: '0.20.0-beta', stable: false } }, { loader: { version: '0.19.5', stable: true } }],
     '/v2/versions/installer': () => [{ version: '2.0.1', stable: true }, { version: '2.0.0', stable: false }],
-    '/v3/assets/latest/21/hotspot': () => [{ binary: { package: { link: `${url}/java.tar.gz`, name: 'jre.tar.gz', checksum: hash('sha256', java) } } }],
+    '/net/minecraftforge/forge/promotions_slim.json': () => ({
+      promos: { '1.12.2-latest': '14.23.5.2860', '1.18.2-recommended': '40.3.0', '1.21.1-latest': '52.1.9', '1.21.1-recommended': '52.1.0', '1.21.11-latest': '61.2.6' },
+    }),
+    '/v3/assets/latest/21/hotspot': () => [{ binary: { package: { link: `${url}/java-package`, name: javaName, checksum: hash('sha256', java) } } }],
   }
+  const forge = (id: string) => `/net/minecraftforge/forge/${id}/forge-${id}-installer.jar`
   const files: Record<string, Buffer> = {
-    '/vanilla.jar': jar, '/paper.jar': jar, '/java.tar.gz': java,
+    '/vanilla.jar': jar, '/paper.jar': jar, '/java-package': java,
     '/v2/versions/loader/1.21.1/0.19.5/2.0.1/server/jar': jar,
+  }
+  for (const id of ['1.21.1-52.1.0', '1.18.2-40.3.0', '1.21.11-61.2.6']) {
+    files[forge(id)] = installer
+    files[`${forge(id)}.sha1`] = Buffer.from(hash('sha1', installer))
   }
   const server = http.createServer((req, res) => {
     const p = req.url!.split('?')[0]!

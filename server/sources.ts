@@ -1,5 +1,5 @@
 import type { ServerType } from '../shared/types.ts'
-import { getJson, type FileSource } from './download.ts'
+import { getJson, getText, type FileSource } from './download.ts'
 import { UserError } from './errors.ts'
 
 /** Base addresses, replaceable so tests can run without the internet */
@@ -7,18 +7,26 @@ export interface Urls {
   mojang: string
   paper: string
   fabric: string
+  /** Lists which Forge build to use for each Minecraft version */
+  forge: string
+  forgeMaven: string
   adoptium: string
 }
 export const REAL_URLS: Urls = {
   mojang: 'https://piston-meta.mojang.com',
   paper: 'https://fill.papermc.io',
   fabric: 'https://meta.fabricmc.net',
+  forge: 'https://files.minecraftforge.net',
+  forgeMaven: 'https://maven.minecraftforge.net',
   adoptium: 'https://api.adoptium.net',
 }
 
 export interface Resolved extends FileSource {
+  /** What Java is given to start: a .jar, or a file of start options made by an installer */
   jar: string
   java: number
+  /** Set when the download is an installer that has to be run first */
+  installer?: string
 }
 
 interface Manifest {
@@ -74,6 +82,13 @@ export class Sources {
     return this.cached('mojang', () => getJson<Manifest>(`${this.urls.mojang}/mc/game/version_manifest_v2.json`))
   }
 
+  private forgeBuilds() {
+    return this.cached('forge', async () => {
+      const { promos } = await getJson<{ promos: Record<string, string> }>(`${this.urls.forge}/net/minecraftforge/forge/promotions_slim.json`)
+      return promos
+    })
+  }
+
   /** Released versions the panel can install, newest first */
   versions(type: ServerType): Promise<string[]> {
     return this.cached(`versions-${type}`, async () => {
@@ -87,6 +102,7 @@ export class Sources {
         const f = await getJson<{ version: string; stable: boolean }[]>(`${this.urls.fabric}/v2/versions/game`)
         ids = f.filter((v) => v.stable).map((v) => v.version)
       }
+      if (type === 'forge') ids = Object.keys(await this.forgeBuilds()).map((k) => k.replace(/-(recommended|latest)$/, ''))
       return [...new Set(ids)]
         .filter((v) => RELEASE.test(v) && released.has(v) && compareVersions(v, OLDEST) >= 0)
         .sort((a, b) => compareVersions(b, a))
@@ -117,6 +133,19 @@ export class Sources {
       if (!best || !dl) throw new UserError(`Paper has no stable build for ${version} yet. Pick an older version.`)
       const sha256 = dl.checksums?.sha256
       return { url: dl.url, hash: sha256 ? { algo: 'sha256', value: sha256 } : undefined, jar: `paper-${version}-${best.id}.jar`, java }
+    }
+
+    if (type === 'forge') {
+      const builds = await this.forgeBuilds()
+      const build = builds[`${version}-recommended`] ?? builds[`${version}-latest`]
+      if (!build) throw new UserError(`Forge is not ready for ${version} yet. Pick an older version.`)
+      const id = `${version}-${build}`
+      const folder = `net/minecraftforge/forge/${id}`
+      const installer = `forge-${id}-installer.jar`
+      const url = `${this.urls.forgeMaven}/${folder}/${installer}`
+      const sha1 = await getText(`${url}.sha1`)
+      const options = process.platform === 'win32' ? 'win_args.txt' : 'unix_args.txt'
+      return { url, hash: { algo: 'sha1', value: sha1 }, installer, jar: `libraries/${folder}/${options}`, java }
     }
 
     const [loaders, installers] = await Promise.all([

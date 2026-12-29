@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import { after, before, describe, test } from 'node:test'
@@ -43,7 +43,7 @@ class Client {
 }
 
 async function open(dataDir: string, web?: FakeWeb, stuckAfterMs?: number) {
-  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, adoptium: web.url }
+  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, adoptium: web.url }
   const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs } })
   await panel.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (panel.app.server.address() as net.AddressInfo).port
@@ -128,7 +128,7 @@ describe('login', () => {
   })
 })
 
-describe('servers', { skip: !canRun && 'needs a JDK on Linux or macOS' }, () => {
+describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
   let web: FakeWeb
   let p: Awaited<ReturnType<typeof open>>
   const dataDir = tempDir('data')
@@ -158,7 +158,8 @@ describe('servers', { skip: !canRun && 'needs a JDK on Linux or macOS' }, () => 
     assert.deepEqual(await get('vanilla'), ['26.4.1', '26.2', '1.21.11', '1.21.1', '1.18.2'])
     assert.deepEqual(await get('paper'), ['26.2', '1.21.11', '1.21.1'])
     assert.deepEqual(await get('fabric'), ['26.4.1', '1.21.1'])
-    assert.equal((await p.client.call('GET', '/api/versions/forge')).status, 404)
+    assert.deepEqual(await get('forge'), ['1.21.11', '1.21.1', '1.18.2'])
+    assert.equal((await p.client.call('GET', '/api/versions/other')).status, 404)
   })
 
   test('the EULA must be accepted', async () => {
@@ -217,7 +218,49 @@ describe('servers', { skip: !canRun && 'needs a JDK on Linux or macOS' }, () => 
       await act(s.id, 'stop')
       await p.client.waitFor(s.id, 'stopped')
     }
-    assert.equal(web.hits.filter((h) => h === '/java.tar.gz').length, 1, 'Java is downloaded once and shared')
+    assert.equal(web.hits.filter((h) => h === '/java-package').length, 1, 'Java is downloaded once and shared')
+  })
+
+  test('Forge is installed by its installer, and the memory set in the panel wins', async () => {
+    const s = await make({ name: 'Forge', type: 'forge' })
+    const ready = await p.client.waitFor(s.id, 'stopped')
+    assert.equal(ready.problem, null)
+    assert.ok(web.hits.some((h) => h.includes('1.21.1-52.1.0')), 'the recommended build is used')
+    assert.ok(!readdirSync(s.folder).some((f) => f.endsWith('-installer.jar')), 'the installer is cleaned up')
+    await small(s.id)
+    await act(s.id, 'start')
+    await p.client.waitFor(s.id, 'running')
+    await say(s.id, 'memory')
+    await until('the memory limit', () => lines(s.id).some((l) => l.includes('Max 1G')))
+    await act(s.id, 'stop')
+    assert.equal((await p.client.waitFor(s.id, 'stopped')).problem, null)
+  })
+
+  test('a failed Forge install says why', async () => {
+    const s = await make({ name: 'Broken Forge', type: 'forge', version: '1.18.2' })
+    assert.match((await p.client.waitFor(s.id, 'failed')).problem!, /code 1\).*UnknownHostException/)
+    assert.equal((await p.client.call('DELETE', `/api/servers/${s.id}`)).status, 200)
+  })
+
+  test('closing the panel ends a running installer', async () => {
+    const dir = tempDir('closing')
+    const other = await open(dir, web)
+    await other.client.call('POST', '/api/setup', { password: PASSWORD, folder: path.join(tempDir('root'), 'servers') })
+    const s = (await other.client.call('POST', '/api/servers', { name: 'Slow', type: 'forge', version: '1.21.11', eula: true })).body as ServerInfo
+    await until('the installer', () => existsSync(path.join(s.folder, 'installing')))
+    await other.panel.close()
+    const again = await open(dir, web)
+    assert.match(again.panel.manager.get(s.id).problem!, /closed before this finished/)
+    await again.panel.close()
+    // Windows refuses to delete a file that a program still has open
+    await until('the installer to be gone', () => {
+      try {
+        rmSync(path.join(s.folder, 'installing'))
+        return true
+      } catch {
+        return false
+      }
+    }, 5000)
   })
 
   test('typing stop counts as a normal stop', async () => {
@@ -291,7 +334,7 @@ describe('servers', { skip: !canRun && 'needs a JDK on Linux or macOS' }, () => 
     web.damage.clear()
     assert.equal((await p.client.call('DELETE', `/api/servers/${s.id}`)).status, 200)
     assert.ok(!existsSync(s.folder))
-    assert.equal(readdirSync(path.join(folder, '_trash')).length, 1)
+    assert.equal(readdirSync(path.join(folder, '_trash')).filter((f) => f.startsWith('Gone')).length, 1)
   })
 
   test('the console is sent live', async () => {

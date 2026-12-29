@@ -12,10 +12,11 @@ Goal: no switching between machines, no typing commands, no copying files across
 
 ## Status
 
-Phase 1 is written and passes its automated tests, using stand-ins for the download sites and for the Minecraft server.
-**Still to do before Phase 2:** try it on the real Windows laptop with real Paper, Vanilla and Fabric servers, and fix what comes up.
-Places most likely to need changes: unpacking Java with Windows `tar.exe`, Paper's live API answers, the console lines that mean
-"ready" in newest versions, Thai text in the console, and what happens when the window is closed with X.
+Phase 1 is written. Forge was moved up from Phase 2 at the owner's request, and it is what the owner cares about most.
+The automated tests use stand-ins for the download sites and for the Minecraft server, and also run on Windows.
+Tried for real on 29 December 2026 on the owner's Windows 11 PC (32 GB, not the laptop): Forge 1.18.2, 1.20.1, 1.21.1 and 26.4.1, and
+Paper 1.21.1. Each was installed, started, sent a Thai chat line, stopped and started again, in a folder with Thai letters and a space.
+**Not tried yet:** Vanilla and Fabric for real, a player joining from another computer, and closing the window with X while a server is on.
 
 ## Read first
 
@@ -66,7 +67,8 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [ ] Drag a Server Pack (.zip) from the PC onto the page and unpack it as a new server
 - [ ] Drag .jar files onto the page to install mods/plugins; enable/disable each one
 - [ ] Datapacks: drag a .zip, turn on/off, change the order (see below). Modrinth search comes in Phase 3
-- [ ] Forge and NeoForge (the panel runs the installer)
+- [x] Forge (the panel runs the installer)
+- [ ] NeoForge, the same way as Forge (`server/installer.ts`)
 - [ ] World backups: manual, scheduled, keep the latest N
 - [ ] Automatic backup of world + mods + config before any mod, plugin or version change, with one-click undo
 - [ ] "Save this point": a named backup made from the phone while playing
