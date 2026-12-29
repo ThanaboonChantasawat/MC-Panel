@@ -12,10 +12,12 @@ const TYPES: { type: ServerType; name: string; why: string; friends: string }[] 
   { type: 'paper', name: 'Paper', why: 'Plugins, runs smoothly', friends: 'Friends join with the normal game. Nothing to install.' },
   { type: 'vanilla', name: 'Vanilla', why: 'The plain game', friends: 'Friends join with the normal game. Nothing to install.' },
   { type: 'fabric', name: 'Fabric', why: 'Light mods', friends: 'Friends join with the normal game until you add mods with new blocks or items.' },
+  { type: 'arclight', name: 'Arclight', why: 'Mods and plugins together. Experimental', friends: 'Friends need the same mod loader and mods. Some mods and plugins do not get along here, so try it out before you build something big.' },
 ]
 
 export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) => void; onImport: () => void; onBack?: () => void }) {
   const [type, setType] = useState<ServerType>('forge')
+  const [under, setUnder] = useState<'neoforge' | 'fabric'>('neoforge')
   const [name, setName] = useState('')
   const [picked, setPicked] = useState('')
   const [seed, setSeed] = useState('')
@@ -34,6 +36,7 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
       setPack(p)
       if (!name.trim()) setName(p.name)
       if (p.type) setType(p.type)
+      else if (type === 'arclight') setType('forge')
       if (p.version) setPicked(p.version)
     },
   })
@@ -43,12 +46,12 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
   const fixed = !!pack?.type && !!pack.version
   const version = fixed ? pack.version! : versions.data?.includes(picked) ? picked : (versions.data?.[0] ?? '')
 
-  const starter = useQuery({ queryKey: ['starter', type, version], queryFn: () => api.starter(type, version), enabled: !!version && !pack && type !== 'vanilla', staleTime: 600_000, retry: false })
+  const starter = useQuery({ queryKey: ['starter', type, under, version], queryFn: () => api.starter(type, version, under), enabled: !!version && !pack && type !== 'vanilla', staleTime: 600_000, retry: false })
   const [flipped, setFlipped] = useState<Set<string>>(new Set())
   const ticked = pack ? [] : (starter.data ?? []).filter((s) => s.available && s.ticked !== flipped.has(s.slug)).map((s) => s.slug)
 
   const make = useMutation({
-    mutationFn: () => api.create({ name, type, version, seed: pack ? '' : seed, eula, starter: ticked, ...(pack && { upload: pack.id, ...(fixed && pack.build && { build: pack.build }) }) }),
+    mutationFn: () => api.create({ name, type, version, seed: pack ? '' : seed, eula, starter: ticked, ...(type === 'arclight' && { build: under }), ...(pack && { upload: pack.id, ...(fixed && pack.build && { build: pack.build }) }) }),
     onSuccess: (s) => onMade(s.id),
   })
   const submit = (e: FormEvent) => {
@@ -95,7 +98,7 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(9rem,100%),1fr))] gap-2">
               {TYPES.map((t) => (
                 <label key={t.type} className="flex min-h-24 cursor-pointer flex-col gap-1 bg-raised px-4 py-4 has-checked:bg-play has-checked:text-page has-disabled:cursor-not-allowed has-disabled:text-dim has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-good">
-                  <input type="radio" name="type" className="sr-only" checked={type === t.type} disabled={fixed && t.type !== type} onChange={() => setType(t.type)} />
+                  <input type="radio" name="type" className="sr-only" checked={type === t.type} disabled={(fixed && t.type !== type) || (!!pack && t.type === 'arclight')} onChange={() => setType(t.type)} />
                   <span className="font-head text-[22px] font-bold">{t.name}</span>
                   <span className="text-[15px]">{t.why}</span>
                 </label>
@@ -114,6 +117,13 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
                 {fixed ? <option>{version}</option> : versions.data?.map((v) => <option key={v}>{v}</option>)}
               </select>
             </label>
+            {type === 'arclight' && <label className="font-semibold">
+              Mod loader
+              <select className="field" value={under} onChange={(e) => setUnder(e.target.value as typeof under)}>
+                <option value="neoforge">NeoForge</option>
+                <option value="fabric">Fabric</option>
+              </select>
+            </label>}
             {!pack && <label className="font-semibold">
               World seed, optional
               <input className="field" maxLength={100} value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="Random" />
@@ -149,7 +159,7 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
             <li>{about.name} {version} is downloaded</li>
             <li>The right Java is added if the laptop doesn't have it</li>
             {pack && <li>The pack is unpacked. Its own scripts are never run</li>}
-            {(type === 'forge' || type === 'neoforge') && <li>{about.name} is installed, which takes a minute or two</li>}
+            {(type === 'forge' || type === 'neoforge' || type === 'arclight') && <li>{about.name} is installed, which takes a minute or two</li>}
             <li>Want datapacks that change the land? Add them under Datapacks now, before the world exists</li>
             <li>You press Play</li>
           </ol>

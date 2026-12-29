@@ -28,5 +28,9 @@
     { "slug": "essentialsx", "name": "EssentialsX", "why": "Homes, warps and teleport requests", "ticked": false },
     { "slug": "coreprotect", "name": "CoreProtect", "why": "Shows who broke what, and undoes it", "ticked": false }
   ],
+  "arclight": [
+    { "slug": "spark", "name": "spark", "why": "Finds what makes the server slow", "ticked": true },
+    { "slug": "chunky", "name": "Chunky", "why": "Makes land ahead of time, for the Map page", "ticked": true }
+  ],
   "vanilla": []
 }

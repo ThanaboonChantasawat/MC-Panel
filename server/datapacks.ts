@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import type { DatapackInfo } from '../shared/types.ts'
+import { hasPlugins, type DatapackInfo } from '../shared/types.ts'
 import { levelName, move } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
 import { UserError } from './errors.ts'
@@ -263,7 +263,7 @@ export class Datapacks {
     const broken: string[] = []
     // The plain command restarts plugins on Paper, and the long name does not exist on Forge
     const done = await runner.ask(
-      row.type === 'paper' ? 'minecraft:reload' : 'reload',
+      hasPlugins(row.type) ? 'minecraft:reload' : 'reload',
       (m) => {
         if (/^Reload failed/.test(m)) return (refused = true), 'done'
         if (/^Loaded \d+ advancements/.test(m)) return 'done'

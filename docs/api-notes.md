@@ -88,7 +88,13 @@ Releases seen on https://github.com/IzzelAliz/Arclight/releases:
 | 1.21.11 | Pre-release | NeoForge, Fabric |
 | 26.1.2 | Pre-release, Java 25 | NeoForge, Fabric, and Forge in the newest build |
 
-Offer 1.21.1 only at first.
+Offer 1.21.1 only at first. Tried on 30 December 2026 with 1.0.1:
+
+- NeoForge and Fabric install, start, make land with Chunky, load LuckPerms and stop
+- Forge fails at every start: `Mixin [mixins.arclight.core.json:server.MinecraftServerMixin] ... FAILED during APPLY`. Not offered
+- `java -jar arclight-....jar nogui`. The first run downloads about 200 MB, runs the loader's installer, and stops at the EULA with code 0
+- Plain `help` and `reload` are Bukkit's. `minecraft:help` and `minecraft:reload` are the game's. The Nether and the End stay inside `world/`
+- `https://api.github.com/repos/IzzelAliz/Arclight/releases` gives names and links, and a SHA-256 for files from mid-2025 on
 
 ## Modrinth
 

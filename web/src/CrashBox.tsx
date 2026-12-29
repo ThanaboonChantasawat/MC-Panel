@@ -31,7 +31,7 @@ export function CrashBox({ server }: { server: ServerInfo }) {
       <div className="flex flex-wrap gap-2">
         {add.length > 0 && <Button look="play" disabled={busy} onClick={() => act.mutate(async () => { for (const m of add) await api.installFound(server.id, 'mod', m.project!).catch((e: Error) => { if (!/already here/.test(e.message)) throw e }) })}>Add {add.map((m) => m.name).join(', ')} and try again</Button>}
         {c.memory && <Button look="play" disabled={busy} onClick={() => act.mutate(() => api.update(server.id, { maxRam: c.memory!, minRam: Math.min(server.minRam, c.memory!) }))}>Use {c.memory} GB and try again</Button>}
-        {c.suspects.map((s) => <Button key={s.file} disabled={busy} onClick={() => act.mutate(() => api.setMod(server.id, s.file, false))}>Turn off {s.name} and try again</Button>)}
+        {c.suspects.map((s) => <Button key={s.file} disabled={busy} onClick={() => act.mutate(() => api.setMod(server.id, false, s.file, false))}>Turn off {s.name} and try again</Button>)}
       </div>
       {c.undo && (
         <div className="flex flex-wrap items-center gap-4 border-t border-raised pt-4">

@@ -10,6 +10,7 @@ import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, Datap
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
+import { inspectServer } from '../server/import.ts'
 import { missingMods, namedMods } from '../server/crash.ts'
 import { readReport } from '../server/spark.ts'
 import { listZip, safeTarget } from '../server/zip.ts'
@@ -55,7 +56,7 @@ class Client {
 }
 
 async function open(dataDir: string, web?: FakeWeb, stuckAfterMs?: number) {
-  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, adoptium: web.url, modrinth: web.url, names: web.url }
+  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, arclight: `${web.url}/arclight`, adoptium: web.url, modrinth: web.url, names: web.url }
   const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs } })
   await panel.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (panel.app.server.address() as net.AddressInfo).port
@@ -549,6 +550,32 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.equal((await backups(s.id)).list[0]!.name, 'Kept')
     assert.equal((await p.client.call('POST', `/api/servers/${from.id}/detach`)).status, 409)
     for (const bad of ['C:\\', tempDir('empty'), 'relative']) assert.ok((await p.client.call('GET', `/api/found?at=${encodeURIComponent(bad)}`)).status >= 400)
+  })
+
+  test('Arclight sets itself up, and keeps mods and plugins apart', async () => {
+    assert.deepEqual((await p.client.call('GET', '/api/versions/arclight')).body, ['1.21.1'])
+    assert.equal((await p.client.call('POST', '/api/servers', { name: 'x', type: 'arclight', version: '1.21.1', eula: true, build: 'forge' })).status, 400)
+    const s = await make({ name: 'Both', type: 'arclight', version: '1.21.1', build: 'fabric', seed: '7' })
+    const made = await p.client.waitFor(s.id, 'stopped')
+    assert.equal(made.loader, 'fabric')
+    const text = (f: string) => readFileSync(path.join(made.folder, f), 'utf8')
+    assert.match(text('server.properties'), new RegExp(`server-port=${made.port}[^]*level-seed=7`))
+    assert.equal(text('eula.txt'), 'eula=true\n')
+    assert.ok(existsSync(path.join(made.folder, 'arclight-fabric-1.21.1-1.0.1-8ec9529.jar')))
+    const add = (name: string, jar: Buffer, plugins: boolean) => fetch(`${p.client.base}/api/servers/${s.id}/mods/${name}${plugins ? '?in=plugins' : ''}`, { method: 'PUT', body: new Uint8Array(jar), headers: { 'Content-Type': 'application/octet-stream', cookie: p.client.cookie } })
+    const plugin = fakeJar({ 'plugin.yml': 'name: Homes\nversion: 1.0\nmain: x.Homes\n' })
+    const mod = fakeJar({ 'fabric.mod.json': '{"schemaVersion":1,"id":"lamps","version":"1.0","name":"Lamps"}' })
+    assert.equal((await add('homes.jar', plugin, false)).status, 400)
+    assert.equal((await add('lamps.jar', mod, true)).status, 400)
+    assert.equal((await add('homes.jar', plugin, true)).status, 200)
+    assert.equal((await add('lamps.jar', mod, false)).status, 200)
+    assert.ok(existsSync(path.join(made.folder, 'plugins', 'homes.jar')) && existsSync(path.join(made.folder, 'mods', 'lamps.jar')))
+    const found = await inspectServer(made.folder)
+    assert.deepEqual([found.type, found.version, found.build], ['arclight', '1.21.1', 'fabric-1.0.1'])
+    await p.client.call('POST', `/api/servers/${s.id}/start`)
+    await p.client.waitFor(s.id, 'running')
+    await p.client.call('POST', `/api/servers/${s.id}/stop`)
+    await p.client.waitFor(s.id, 'stopped')
   })
 
   test('mods come from Modrinth with what they need, and friends get a zip', async () => {

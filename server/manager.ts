@@ -5,6 +5,7 @@ import { mkdir, rm, statfs, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
+import { hasPlugins, loaderOf } from '../shared/types.ts'
 import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, Slow, ToolsInfo } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Commands } from './commands.ts'
@@ -46,6 +47,8 @@ interface Entry {
   runner: Runner
   install: { phase: string; progress: number } | null
   mods: Mods | null
+  /** The plugins folder of a server that has mods too */
+  plugins?: Mods
   /** True from the moment Play is pressed until Java exists, so two presses cannot start it twice */
   preparing: boolean
   /** The one thing being done to its files right now. Nothing else may touch them, and Play waits */
@@ -182,7 +185,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   private track(row: ServerRow): Entry {
     const runner = new Runner(this.runnerOptions)
-    const paper = row.type === 'paper'
+    const paper = hasPlugins(row.type)
     const online = new Online(runner, paper, () => {
       this.changed(entry)
       entry.land.playersChanged()
@@ -228,8 +231,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   }
 
   private info({ row, runner, install, preparing, job, online }: Entry): ServerInfo {
-    const { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed } = row
-    const base = { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, online: online.players, maxPlayers: online.max, job: job && { text: job.text, progress: job.progress }, imported: this.db.get(`imported:${id}`) !== null }
+    const { id, name, type, build, version, java, minRam, maxRam, port, folder, lastPlayed } = row
+    const base = { id, name, type, loader: loaderOf({ type, build }), version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, online: online.players, maxPlayers: online.max, job: job && { text: job.text, progress: job.progress }, imported: this.db.get(`imported:${id}`) !== null }
     if (row.state === 'installing' || row.state === 'failed') {
       return { ...base, status: row.state, phase: install?.phase ?? '', progress: install ? Math.round(install.progress) : null, problem: row.problem }
     }
@@ -257,9 +260,13 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     return this.entry(id).runner
   }
 
-  mods(id: string): Mods {
+  /** plugins: the other folder of a server that loads both */
+  mods(id: string, plugins = false): Mods {
     const entry = this.entry(id)
-    entry.mods ??= new Mods(entry.row.type, entry.row.version, entry.row.folder, () => this.mustBeOff(entry, entry.ownJob), () => this.safety(entry, `Before changing ${entry.row.type === 'paper' ? 'plugins' : 'mods'}`))
+    if (plugins && entry.row.type === 'arclight') {
+      return (entry.plugins ??= new Mods('paper', entry.row.version, entry.row.folder, () => this.mustBeOff(entry, entry.ownJob), () => this.safety(entry, 'Before changing plugins')))
+    }
+    entry.mods ??= new Mods(loaderOf(entry.row), entry.row.version, entry.row.folder, () => this.mustBeOff(entry, entry.ownJob), () => this.safety(entry, `Before changing ${entry.row.type === 'paper' ? 'plugins' : 'mods'}`))
     return entry.mods
   }
 
@@ -470,7 +477,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     if (same?.row.state === 'trashed') throw new UserError('This folder is in Trash. Put it back from there.', 409)
     const java = await this.sources.javaFor(found.version)
     if (!found.eula) await writeFile(path.join(found.folder, 'eula.txt'), 'eula=true\n')
-    const heavy = found.type === 'forge' || found.type === 'neoforge'
+    const heavy = ['forge', 'neoforge'].includes(loaderOf(found))
     const facts = { name: input.name.trim() || found.name, type: found.type, version: found.version, build: found.build, jar: found.jar, java, port: (await readPort(found.folder)) ?? FIRST_PORT, state: 'ready' as const, problem: null }
     let entry = same
     if (entry) {
@@ -606,11 +613,11 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   async searchMods(id: string, q: string, what: What, offset: number): Promise<{ hits: FoundMod[]; total: number }> {
     const { row } = this.entry(id)
-    const loaders = loadersOf(row.type, row.version, what)
+    const loaders = loadersOf(row, what)
     if (!loaders.length) throw new UserError('A Vanilla server cannot load mods. Datapacks work on it.', 409)
     const found = await this.modrinth.search(q.trim().slice(0, 100), loaders, row.version, what, offset)
-    if (what === 'mod') {
-      const here = await projectsHere(this.modrinth, this.mods(id)).catch(() => new Map())
+    if (what !== 'datapack') {
+      const here = await projectsHere(this.modrinth, this.mods(id, what === 'plugin')).catch(() => new Map())
       for (const h of found.hits) h.installed = here.has(h.id)
     }
     return found
@@ -630,10 +637,11 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       }
     }
     this.mustBeOff(entry)
-    const mods = this.mods(id)
-    await this.safety(entry, `Before changing ${row.type === 'paper' ? 'plugins' : 'mods'}`)
+    const plugin = what === 'plugin'
+    const mods = this.mods(id, plugin)
+    await this.safety(entry, `Before changing ${plugin || row.type === 'paper' ? 'plugins' : 'mods'}`)
     // The lock is held here, so the check inside only looks at whether the server is off
-    const r = await this.run(entry, 'Adding from Modrinth', ({ step }) => this.locked(entry, () => installMod(this.modrinth, row, mods, project, step)))
+    const r = await this.run(entry, 'Adding from Modrinth', ({ step }) => this.locked(entry, () => installMod(this.modrinth, row, mods, project, step, plugin)))
     return { text: [`Added ${r.added.join(', ')}.`, ...r.notes].join(' ') }
   }
 
@@ -850,7 +858,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   async tools(id: string): Promise<ToolsInfo> {
     const { row } = this.ready(id)
-    const starters = row.type === 'vanilla' ? [] : (await this.modrinth.starter(row.type, row.version).catch(() => [])).filter((s) => s.ticked)
+    const starters = row.type === 'vanilla' ? [] : (await this.modrinth.starter(row).catch(() => [])).filter((s) => s.ticked)
     const undo = JSON.parse(this.db.get(`preset:${id}`) ?? 'null') as Undo | null
     const slow = JSON.parse(this.db.get(`slow:${id}`) ?? '{}') as { now?: Slow; before?: Slow }
     return {
@@ -1009,16 +1017,17 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     if (!name) throw new UserError('Give the server a name.')
     if (!input.eula) throw new UserError('The Minecraft EULA must be accepted first.')
     const pack = input.upload ? this.uploads.get(input.upload) : null
-    const found = await this.sources.resolve(input.type, input.version, pack && input.build)
+    if (pack && input.type === 'arclight') throw new UserError('A Server Pack brings its own mod loader, so it cannot be used with Arclight.')
+    const found = await this.sources.resolve(input.type, input.version, pack || input.type === 'arclight' ? input.build : null)
 
     // Nothing may wait between choosing the port and folder and saving them, or two new servers could get the same ones
     const rows = [...this.entries.values()].map((e) => e.row)
     const port = this.nextPort()
-    const heavy = input.type === 'forge' || input.type === 'neoforge'
+    const heavy = ['forge', 'neoforge'].includes(loaderOf(input))
     const max = Math.min((pack?.facts.mods ?? 0) > 100 ? 8 : heavy ? 6 : 4, this.machine().maxServerGb)
     const row: ServerRow = {
       id: randomUUID(), name, type: input.type, version: input.version, java: found.java, jar: found.jar,
-      minRam: Math.min(2, max), maxRam: max, port, folder: freeFolder(this.root, name, rows.map((r) => r.folder)), state: 'installing', problem: null, lastPlayed: null, build: pack ? (found.build ?? null) : null,
+      minRam: Math.min(2, max), maxRam: max, port, folder: freeFolder(this.root, name, rows.map((r) => r.folder)), state: 'installing', problem: null, lastPlayed: null, build: pack || found.setsUp ? (found.build ?? null) : null,
     }
     this.db.addServer(row)
     // Kept until the server is ready, so Try again does not need it sent once more
@@ -1061,18 +1070,23 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       row.build = found.build ?? null
       row.java = found.java
       await mkdir(row.folder, { recursive: true })
-      const label = { vanilla: 'Minecraft', paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' }[row.type]
+      const label = { vanilla: 'Minecraft', paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', arclight: 'Arclight' }[row.type]
       const pack = JSON.parse(this.db.get(`pack:${row.id}`) ?? 'null') as { file: string; root: string } | null
       if (pack) {
         if (!existsSync(pack.file)) throw new UserError('The Server Pack is no longer here. Move this server to Trash and drop the pack again.')
         await unzip(pack.file, row.folder, { rename: (n) => packTarget(pack.root, n), signal: this.stopInstallers.signal, onProgress: (f) => step('Unpacking the Server Pack', 2 + f * 3) })
       }
       // An installer takes longer than its download, so it gets the larger part of the bar
-      const [fileShare, javaShare] = found.installer ? [10, 30] : [45, 40]
+      const [fileShare, javaShare] = found.installer || found.setsUp ? [10, 30] : [45, 40]
       const file = path.join(row.folder, found.installer ?? found.jar)
       await download(found, file, (f) => step(`Downloading ${label} ${row.version}`, 5 + f * fileShare))
       const java = await this.java.ensure(row.java, (f) => step(`Downloading Java ${row.java}`, 5 + fileShare + f * javaShare))
-      if (found.installer) {
+      if (found.setsUp) {
+        // It would write its own settings file, and then the ones below would be left out
+        await this.firstSettings(row, seed)
+        await rm(path.join(row.folder, 'eula.txt'), { force: true })
+      }
+      if (found.installer || found.setsUp) {
         const began = Date.now()
         // The installer does not say how far it is, so the bar slows down as it nears the end
         let attempt = 1
@@ -1080,12 +1094,13 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         tick()
         const timer = setInterval(tick, 1000)
         try {
-          await runInstaller(java, found.installer, row.folder, this.stopInstallers.signal, (n) => (attempt = n))
+          await runInstaller(java, found.installer ?? found.jar, row.folder, this.stopInstallers.signal, (n) => (attempt = n), found.setsUp ? ['nogui'] : undefined)
         } finally {
           clearInterval(timer)
         }
         if (!existsSync(path.join(row.folder, found.jar))) throw new UserError(`The ${label} installer finished, but its start file is missing. Try again.`)
-        await rm(file, { force: true })
+        if (found.installer) await rm(file, { force: true })
+        else if (!existsSync(path.join(row.folder, 'eula.txt'))) throw new UserError(`${label} stopped before it was done. Try again.`)
       }
       step('Writing settings', 95)
       // The person ticked the EULA box on the New server page; create() refuses without it
@@ -1094,9 +1109,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         // The pack's own settings stay, except the ones that belong to this computer
         await setProperty(row.folder, 'server-port', String(row.port))
         await setProperty(row.folder, 'server-ip', '')
-      } else if (!existsSync(path.join(row.folder, 'server.properties'))) {
-        await writeProperties(row.folder, { 'server-port': String(row.port), motd: row.name, ...(seed && { 'level-seed': seed }) })
-      }
+      } else await this.firstSettings(row, seed)
       row.state = 'ready'
       if (pack) {
         await rm(pack.file, { force: true }).catch(() => {})
@@ -1111,6 +1124,11 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     if (this.closing) return
     this.db.saveServer(row)
     this.changed(entry)
+  }
+
+  private async firstSettings(row: ServerRow, seed: string) {
+    if (existsSync(path.join(row.folder, 'server.properties'))) return
+    await writeProperties(row.folder, { 'server-port': String(row.port), motd: row.name, ...(seed && { 'level-seed': seed }) })
   }
 
   update(id: string, change: { name?: string; minRam?: number; maxRam?: number }): ServerInfo {

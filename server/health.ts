@@ -1,4 +1,4 @@
-import type { Health } from '../shared/types.ts'
+import { hasPlugins, type Health } from '../shared/types.ts'
 import type { ServerRow } from './db.ts'
 import type { Runner } from './runner.ts'
 import { compareVersions } from './sources.ts'
@@ -8,7 +8,7 @@ export async function healthOf(row: ServerRow, runner: Runner): Promise<Health |
   if (runner.status !== 'running') return null
   if (compareVersions(row.version, '1.20.3') >= 0) {
     const said = await runner.ask(
-      `${row.type === 'paper' ? 'minecraft:' : ''}tick query`,
+      `${hasPlugins(row.type) ? 'minecraft:' : ''}tick query`,
       (m) => (/^Percentiles: /.test(m) ? 'done' : /^(The game is|Target tick rate|Average time per tick)/.test(m) ? 'more' : null),
       { ms: 3000, bare: true },
     )

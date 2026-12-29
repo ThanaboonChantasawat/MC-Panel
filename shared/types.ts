@@ -1,5 +1,11 @@
-export const SERVER_TYPES = ['vanilla', 'paper', 'fabric', 'forge', 'neoforge'] as const
+export const SERVER_TYPES = ['vanilla', 'paper', 'fabric', 'forge', 'neoforge', 'arclight'] as const
 export type ServerType = (typeof SERVER_TYPES)[number]
+/** Arclight runs on top of a mod loader. Its build says which, like "neoforge-1.0.1" */
+export type Loader = Exclude<ServerType, 'arclight'>
+export const loaderOf = (s: { type: ServerType; build?: string | null }): Loader =>
+  s.type !== 'arclight' ? s.type : (['fabric', 'forge'] as const).find((l) => s.build?.startsWith(l)) ?? 'neoforge'
+/** These have their own help and reload commands, so Minecraft's need the long name */
+export const hasPlugins = (type: ServerType) => type === 'paper' || type === 'arclight'
 
 export type Status = 'installing' | 'failed' | 'stopped' | 'starting' | 'running' | 'stopping'
 
@@ -7,6 +13,8 @@ export interface ServerInfo {
   id: string
   name: string
   type: ServerType
+  /** Whose mods it loads. The same as the type, except for Arclight */
+  loader: Loader
   version: string
   java: number
   minRam: number
@@ -114,7 +122,7 @@ export interface NewServer {
   eula: boolean
   /** A Server Pack that was sent before */
   upload?: string
-  /** The exact loader build that pack was made with */
+  /** The exact loader build that pack was made with. For Arclight, the mod loader to use */
   build?: string
   /** Modrinth names of the starter mods to add */
   starter?: string[]

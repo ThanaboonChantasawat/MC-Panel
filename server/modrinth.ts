@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { FoundMod, ServerType, StarterMod } from '../shared/types.ts'
+import { loaderOf, type FoundMod, type ServerType, type StarterMod } from '../shared/types.ts'
 import { download, getJson, postJson } from './download.ts'
 import { UserError } from './errors.ts'
 import { compareVersions } from './sources.ts'
@@ -30,13 +30,22 @@ interface Hit extends Omit<Project, 'id'> {
   project_id: string
   downloads: number
 }
-export type What = 'mod' | 'datapack'
+export type What = 'mod' | 'plugin' | 'datapack'
+/** What decides which files fit */
+export interface Fits {
+  type: ServerType
+  version: string
+  build?: string | null
+}
 
 /** What Modrinth calls the things this server can load */
-export function loadersOf(type: ServerType, version: string, what: What = 'mod'): string[] {
+export function loadersOf(server: Fits, what: What = 'mod'): string[] {
+  const type = loaderOf(server)
   if (what === 'datapack') return ['datapack']
+  // Arclight knows what Spigot knows, not what only Paper has
+  if (what === 'plugin' && type !== 'paper') return ['spigot', 'bukkit']
   if (type === 'paper') return ['paper', 'spigot', 'bukkit']
-  if (type === 'neoforge' && compareVersions(version, '1.20.5') < 0) return ['neoforge', 'forge']
+  if (type === 'neoforge' && compareVersions(server.version, '1.20.5') < 0) return ['neoforge', 'forge']
   return type === 'vanilla' ? [] : [type]
 }
 
@@ -53,7 +62,7 @@ export class Modrinth {
   }
 
   async search(q: string, loaders: string[], game: string, what: What, offset: number): Promise<{ hits: FoundMod[]; total: number }> {
-    const facets = [loaders.map((l) => `categories:${l}`), [`versions:${game}`], [`project_type:${what === 'datapack' ? 'datapack' : loaders.includes('paper') ? 'plugin' : 'mod'}`]]
+    const facets = [loaders.map((l) => `categories:${l}`), [`versions:${game}`], [`project_type:${what === 'datapack' ? 'datapack' : loaders.includes('spigot') ? 'plugin' : 'mod'}`]]
     const r = await getJson<{ hits: Hit[]; total_hits: number }>(`${this.url}/search?limit=20&offset=${offset}&index=${q ? 'relevance' : 'downloads'}&query=${encodeURIComponent(q)}&facets=${json(facets)}`)
     return {
       total: r.total_hits,
@@ -111,15 +120,16 @@ export class Modrinth {
   }
 
   /** The starter list, with whether each one has a build for this version */
-  async starter(type: ServerType, version: string): Promise<StarterMod[]> {
-    const key = `${type} ${version}`
+  async starter(server: Fits): Promise<StarterMod[]> {
+    const { type, version } = server
+    const key = `${type} ${loaderOf(server)} ${version}`
     const hit = this.starters.get(key)
     if (hit && Date.now() - hit.at < 10 * 60_000) return hit.list
     const all = await starterList(type)
     // One name that is wrong in the owner's own list must not hide the others
     const failed: unknown[] = []
     const list = await Promise.all(all.map(async (s): Promise<StarterMod> => {
-      const v = await this.best(s.slug, loadersOf(type, version), version).catch((e) => (failed.push(e), null))
+      const v = await this.best(s.slug, loadersOf(server), version).catch((e) => (failed.push(e), null))
       return { slug: s.slug, name: s.name, why: s.why, ticked: s.ticked && !!v, available: !!v }
     }))
     if (failed.length && failed.length === all.length) throw failed[0]

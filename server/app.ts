@@ -207,30 +207,32 @@ export async function buildApp(options: AppOptions) {
     return { ok: true }
   })
 
-  app.get<ById>('/api/servers/:id/mods', async (req) => manager.mods(req.params.id).list())
+  /** Only a server with both kinds needs to say which folder */
+  type In = { Querystring: { in?: string } }
+  app.get<ById & In>('/api/servers/:id/mods', async (req) => manager.mods(req.params.id, req.query.in === 'plugins').list())
 
   type ByFile = { Params: { id: string; file: string } }
-  app.put<ByFile>('/api/servers/:id/mods/:file', { bodyLimit: MAX_MOD_BYTES }, async (req) => {
+  app.put<ByFile & In>('/api/servers/:id/mods/:file', { bodyLimit: MAX_MOD_BYTES }, async (req) => {
     try {
-      return await manager.mods(req.params.id).add(req.params.file, fileBody(req))
+      return await manager.mods(req.params.id, req.query.in === 'plugins').add(req.params.file, fileBody(req))
     } catch (e) {
       // Take in the rest of the file, or the browser reports a broken connection instead of the reason
       req.raw.resume()
       throw e
     }
   })
-  app.patch<ByFile & { Body: { on: boolean } }>('/api/servers/:id/mods/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
-    manager.mods(req.params.id).set(req.params.file, req.body.on),
+  app.patch<ByFile & In & { Body: { on: boolean } }>('/api/servers/:id/mods/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
+    manager.mods(req.params.id, req.query.in === 'plugins').set(req.params.file, req.body.on),
   )
 
-  app.get<{ Params: { type: ServerType; version: string } }>('/api/starter/:type/:version', async (req) => {
+  app.get<{ Params: { type: ServerType; version: string }; Querystring: { build?: string } }>('/api/starter/:type/:version', async (req) => {
     if (!SERVER_TYPES.includes(req.params.type)) throw new UserError('Unknown server type.', 404)
-    return manager.modrinth.starter(req.params.type, req.params.version)
+    return manager.modrinth.starter({ ...req.params, build: String(req.query.build ?? '') })
   })
   app.get<ById & { Querystring: { q?: string; what?: string; offset?: string } }>('/api/servers/:id/modrinth', async (req) =>
-    manager.searchMods(req.params.id, String(req.query.q ?? ''), req.query.what === 'datapack' ? 'datapack' : 'mod', Math.min(Math.max(0, Number(req.query.offset) || 0), 1000)),
+    manager.searchMods(req.params.id, String(req.query.q ?? ''), req.query.what === 'datapack' || req.query.what === 'plugin' ? req.query.what : 'mod', Math.min(Math.max(0, Number(req.query.offset) || 0), 1000)),
   )
-  app.post<ById & { Body: { project: string; what: 'mod' | 'datapack' } }>('/api/servers/:id/modrinth', { schema: body({ project: text(1, 80), what: { enum: ['mod', 'datapack'] } }) }, async (req) =>
+  app.post<ById & { Body: { project: string; what: 'mod' | 'plugin' | 'datapack' } }>('/api/servers/:id/modrinth', { schema: body({ project: text(1, 80), what: { enum: ['mod', 'plugin', 'datapack'] } }) }, async (req) =>
     manager.installFound(req.params.id, req.body.project, req.body.what),
   )
   app.get<ById>('/api/servers/:id/friends', async (req) => manager.friendMods(req.params.id))

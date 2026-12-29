@@ -10,7 +10,7 @@ import type { Mods } from './mods.ts'
 /** Newer finished builds of the mods that are on. Mods that Modrinth does not know are only counted */
 export async function findUpdates(modrinth: Modrinth, row: ServerRow, mods: Mods): Promise<{ updates: ModUpdate[]; unknown: number }> {
   const on = (await mods.list()).filter((m) => m.on)
-  const loaders = loadersOf(row.type, row.version)
+  const loaders = loadersOf(row)
   if (!on.length || !loaders.length) return { updates: [], unknown: 0 }
   const paths = on.map((m) => mods.pathOf(m.file))
   const here = await modrinth.identify(paths)

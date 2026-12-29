@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import type { LogLine, Machine, ServerInfo, Suggestion } from '../../shared/types.ts'
+import { hasPlugins, type LogLine, type Machine, type ServerInfo, type Suggestion } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { WorldBox } from './WorldBox.tsx'
 import { ConfigsTab } from './ConfigsTab.tsx'
@@ -15,7 +15,7 @@ import { ToolsTab } from './ToolsTab.tsx'
 import { ModsTab } from './ModsTab.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
 
-export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' }
+export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', arclight: 'Arclight' }
 
 function lastPlayed(when: string | null) {
   if (!when) return 'Not played yet.'
@@ -223,7 +223,7 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
 function OnNow({ server }: { server: ServerInfo }) {
   const health = useQuery({ queryKey: ['health', server.id], queryFn: () => api.health(server.id), refetchInterval: 15_000 }).data?.health
   const [did, setDid] = useState('')
-  const send = useMutation({ mutationFn: ([command]: readonly [string, string]) => api.command(server.id, server.type === 'paper' ? `minecraft:${command}` : command), onSuccess: (_, [, text]) => setDid(text), onError: () => setDid('') })
+  const send = useMutation({ mutationFn: ([command]: readonly [string, string]) => api.command(server.id, hasPlugins(server.type) ? `minecraft:${command}` : command), onSuccess: (_, [, text]) => setDid(text), onError: () => setDid('') })
   const quick = [
     ['Day', 'time set day', 'It is day now.'], ['Night', 'time set night', 'It is night now.'],
     ['Clear', 'weather clear', 'The sky is clear.'], ['Rain', 'weather rain', 'It rains now.'], ['Storm', 'weather thunder', 'A storm has started.'],
@@ -241,7 +241,7 @@ function OnNow({ server }: { server: ServerInfo }) {
 }
 
 export function ServerPage({ server, machine }: { server: ServerInfo; machine?: Machine }) {
-  const [tab, setTab] = useState<'Console' | 'Players' | 'Map' | 'Mods' | 'Datapacks' | 'Backups' | 'Configs' | 'Tools' | 'Settings'>('Console')
+  const [tab, setTab] = useState<'Console' | 'Players' | 'Map' | 'Mods' | 'Plugins' | 'Datapacks' | 'Backups' | 'Configs' | 'Tools' | 'Settings'>('Console')
   const [sure, setSure] = useState(false)
   const act = useMutation({ mutationFn: (a: Parameters<typeof api.act>[1]) => api.act(server.id, a) })
   const remove = useMutation({ mutationFn: () => api.remove(server.id) })
@@ -306,14 +306,14 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
       {status !== 'failed' && status !== 'installing' && (
         <>
           <div className="mt-5 flex gap-1 overflow-x-auto border-b-2 border-raised px-5 md:px-10">
-            {(['Console', 'Players', 'Map', 'Mods', 'Datapacks', 'Backups', 'Configs', 'Tools', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
+            {(['Console', 'Players', 'Map', 'Mods', 'Plugins', 'Datapacks', 'Backups', 'Configs', 'Tools', 'Settings'] as const).filter((t) => (t === 'Mods' ? server.type !== 'vanilla' : t !== 'Plugins' || server.type === 'arclight')).map((t) => (
               <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={`min-h-12 px-5 font-semibold ${tab === t ? 'bg-raised' : 'text-dim'}`}>
                 {t === 'Mods' && server.type === 'paper' ? 'Plugins' : t}
               </button>
             ))}
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-5 py-6 md:px-10">
-            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : tab === 'Backups' ? <BackupsTab server={server} /> : tab === 'Players' ? <PlayersTab server={server} machine={machine} /> : tab === 'Map' ? <MapTab server={server} /> : tab === 'Tools' ? <ToolsTab server={server} /> : tab === 'Datapacks' ? <DatapacksTab server={server} /> : tab === 'Configs' ? <ConfigsTab server={server} /> : <Settings server={server} machine={machine} />}
+            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab key="mods" server={server} /> : tab === 'Plugins' ? <ModsTab key="plugins" server={server} both /> : tab === 'Backups' ? <BackupsTab server={server} /> : tab === 'Players' ? <PlayersTab server={server} machine={machine} /> : tab === 'Map' ? <MapTab server={server} /> : tab === 'Tools' ? <ToolsTab server={server} /> : tab === 'Datapacks' ? <DatapacksTab server={server} /> : tab === 'Configs' ? <ConfigsTab server={server} /> : <Settings server={server} machine={machine} />}
           </div>
         </>
       )}

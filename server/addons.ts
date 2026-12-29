@@ -1,6 +1,6 @@
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
-import type { FriendMod } from '../shared/types.ts'
+import { loaderOf, type FriendMod } from '../shared/types.ts'
 import type { Step } from './backups.ts'
 import type { ServerRow } from './db.ts'
 import { UserError } from './errors.ts'
@@ -8,6 +8,7 @@ import { loadersOf, starterList, type Modrinth, type ModVersion } from './modrin
 import { inspectJar, type Mods } from './mods.ts'
 
 const LOADERS = { forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric', paper: 'Paper', vanilla: 'Vanilla' }
+const nameOf = (row: ServerRow) => LOADERS[loaderOf(row)]
 
 /** Modrinth project IDs of the jars that are on, and the file of each */
 export async function projectsHere(modrinth: Modrinth, mods: Mods): Promise<Map<string, { file: string; version: ModVersion }>> {
@@ -17,9 +18,9 @@ export async function projectsHere(modrinth: Modrinth, mods: Mods): Promise<Map<
 }
 
 /** Adds something from Modrinth with everything it needs. Nothing is added when one of the parts cannot be had */
-export async function installMod(modrinth: Modrinth, row: ServerRow, mods: Mods, id: string, step: Step['step']): Promise<{ added: string[]; files: string[]; notes: string[] }> {
-  const loaders = loadersOf(row.type, row.version)
-  const what = `${LOADERS[row.type]} ${row.version}`
+export async function installMod(modrinth: Modrinth, row: ServerRow, mods: Mods, id: string, step: Step['step'], plugin = false): Promise<{ added: string[]; files: string[]; notes: string[] }> {
+  const loaders = loadersOf(row, plugin ? 'plugin' : 'mod')
+  const what = `${plugin && row.type === 'arclight' ? 'Arclight' : nameOf(row)} ${row.version}`
   step('Looking it up on Modrinth')
   const first = await modrinth.best(id, loaders, row.version)
   if (!first) throw new UserError(`${(await modrinth.project(id)).title} has no build for ${what}.`, 409)
@@ -107,12 +108,12 @@ export const friendsReadme = (row: ServerRow, count: number) =>
   [
     `Mods for playing on ${row.name}`,
     '',
-    `1. Install ${LOADERS[row.type]}${row.build ? ` ${row.build}` : ''} for Minecraft ${row.version}.`,
-    row.type === 'forge' ? '   Get it from https://files.minecraftforge.net' : row.type === 'neoforge' ? '   Get it from https://neoforged.net' : '   Get it from https://fabricmc.net/use',
+    `1. Install ${nameOf(row)}${row.build && row.type !== 'arclight' ? ` ${row.build}` : ''} for Minecraft ${row.version}.`,
+    loaderOf(row) === 'forge' ? '   Get it from https://files.minecraftforge.net' : loaderOf(row) === 'neoforge' ? '   Get it from https://neoforged.net' : '   Get it from https://fabricmc.net/use',
     '2. Start the game once with it, then close the game.',
     '3. Press Windows + R, type %appdata%\\.minecraft and press Enter.',
     `4. Copy the ${count} files from the "mods" folder of this zip into the "mods" folder there.`,
     '   If mods from another server are in there, move those away first.',
-    `5. Start the game with ${LOADERS[row.type]} and join.`,
+    `5. Start the game with ${nameOf(row)} and join.`,
     '',
   ].join('\r\n')

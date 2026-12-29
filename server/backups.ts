@@ -14,7 +14,7 @@ import { filesUnder, listZip, needSpace, readZipTexts, SKIPPED, unzip, writeZip,
 export const SETUP = [
   'mods', 'plugins', 'config', 'defaultconfigs', 'kubejs', 'scripts',
   'server.properties', 'user_jvm_args.txt', 'ops.json', 'whitelist.json', 'banned-players.json', 'banned-ips.json',
-  'bukkit.yml', 'spigot.yml', 'permissions.yml', 'commands.yml',
+  'bukkit.yml', 'spigot.yml', 'arclight.conf', 'permissions.yml', 'commands.yml',
 ]
 /** Paper before 26.1 keeps the Nether and the End in folders of their own */
 const PARTS = ['', '_nether', '_the_end']

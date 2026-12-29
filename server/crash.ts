@@ -73,7 +73,7 @@ export async function explainCrash(row: ServerRow, mods: Mods | null, modrinth: 
     }
   }
 
-  const loaders = loadersOf(row.type, row.version)
+  const loaders = loadersOf(row)
   const wants = await Promise.all(missing.map(async (n) => {
     // The ID a mod uses inside is often, but not always, its name on Modrinth. Only an exact hit is offered
     const slug = n.id.toLowerCase().replace(/_/g, '-')

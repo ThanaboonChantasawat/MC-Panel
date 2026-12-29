@@ -10,7 +10,7 @@ export function FriendsGuide({ server, machine, inviteOnly, checksAccounts }: { 
   const [way, setWay] = useState<'home' | 'playit' | 'tailscale' | 'router'>('home')
   const port = server.port
   const address = `${machine?.addresses[0] ?? 'localhost'}:${port}`
-  const modded = server.type === 'forge' || server.type === 'neoforge' || server.type === 'fabric'
+  const modded = server.loader !== 'vanilla' && server.loader !== 'paper'
   const ways = [['home', 'Same Wi-Fi'], ['playit', 'playit.gg'], ['tailscale', 'Tailscale'], ['router', 'Your router']] as const
   return (
     <section className="flex flex-col gap-5 border-t border-raised pt-7">

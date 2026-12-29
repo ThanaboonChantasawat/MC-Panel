@@ -18,20 +18,21 @@ interface Upload {
 
 let nextKey = 0
 
-export function ModsTab({ server }: { server: ServerInfo }) {
+/** both: this is the plugins folder of a server that has mods too */
+export function ModsTab({ server, both = false }: { server: ServerInfo; both?: boolean }) {
   const client = useQueryClient()
-  const plugins = server.type === 'paper'
+  const plugins = both || server.type === 'paper'
   const word = plugins ? 'plugin' : 'mod'
   const off = server.status === 'stopped'
-  const key = ['mods', server.id]
-  const mods = useQuery({ queryKey: key, queryFn: () => api.mods(server.id) })
+  const key = ['mods', server.id, both]
+  const mods = useQuery({ queryKey: key, queryFn: () => api.mods(server.id, both) })
   const [uploads, setUploads] = useState<Upload[]>([])
   const [note, setNote] = useState('')
   const line = useRef<Promise<void>>(Promise.resolve())
 
   const refresh = () => client.invalidateQueries({ queryKey: key })
   const flip = useMutation({
-    mutationFn: (m: { file: string; name: string; on: boolean }) => api.setMod(server.id, m.file, m.on),
+    mutationFn: (m: { file: string; name: string; on: boolean }) => api.setMod(server.id, both, m.file, m.on),
     onSuccess: (r, m) => setNote(r.turnedOff.length ? `${m.name} is on. ${r.turnedOff.join(', ')} was turned off, because it is the same ${word}.` : ''),
     onSettled: refresh,
   })
@@ -48,7 +49,7 @@ export function ModsTab({ server }: { server: ServerInfo }) {
         if (file.size > MAX_MOD_BYTES) return change({ state: 'failed', text: `This file is larger than ${MAX_MOD_BYTES / 1024 ** 2} MB, so it was not added.` })
         change({ state: 'sending', text: 'Sending' })
         try {
-          const r = await api.addMod(server.id, file, (percent) => change({ percent, text: percent < 100 ? `${percent}%` : 'Checking' }))
+          const r = await api.addMod(server.id, both, file, (percent) => change({ percent, text: percent < 100 ? `${percent}%` : 'Checking' }))
           const more = [
             r.turnedOff.length > 0 && `${r.turnedOff.join(', ')} was turned off, because it is the same ${word}.`,
             r.clientOnly && 'It is made only for the players’ own game, so the server may not need it.',
@@ -108,8 +109,8 @@ export function ModsTab({ server }: { server: ServerInfo }) {
           </ul>
         </section>
       )}
-      {mods.data && <Suggested server={server} installed={mods.data.map((m) => m.name)} />}
-      <FindOnModrinth server={server} what="mod" word={word} />
+      {mods.data && !both && <Suggested server={server} installed={mods.data.map((m) => m.name)} />}
+      <FindOnModrinth server={server} what={both ? 'plugin' : 'mod'} word={word} />
       <p className="text-dim">
         {plugins
           ? 'Players do not need to install plugins. A backup is made before the first change after playing, so you can go back.'

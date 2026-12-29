@@ -107,7 +107,8 @@ Only move the real world in after this phase.
 - [x] Machine status (CPU, RAM, disk), TPS and online players
 - [x] Players page: who is on, invite, operator, game mode, teleport, kick, ban, items, lost items back (see below) (`server/players.ts`)
 - [x] Quick buttons (time, weather)
-- [ ] Arclight as an extra server type (mods + plugins together), labelled "Experimental"
+- [x] Arclight as an extra server type (mods + plugins together), labelled "Experimental". Minecraft 1.21.1 on NeoForge or Fabric. Its Forge
+  build for 1.21.1 does not start. **Left out:** switching an existing server; make a new one and bring the world in
 - [ ] Discord webhook alerts: server crashed, backup failed, disk nearly full. Treat the webhook URL as a secret
 - [ ] Restart a server after a crash, and start the panel when the laptop boots
 
@@ -149,7 +150,8 @@ Live map (BlueMap/Dynmap), Discord, auto-stop when empty, Wake-on-LAN, player st
 - Modern Forge/NeoForge has no directly runnable jar; use `win_args.txt` under `libraries/`
 - Fabric: `server.jar` in the folder is the vanilla one; run Fabric's own jar
 - Arclight: loads both `mods/` and `plugins/`, so show both in the UI. Start with Minecraft 1.21.1 and
-  offer only the loader/version combinations its official releases list. Check how each build is launched
+  offer only the loader/version combinations its official releases list. The first run without an accepted EULA installs the rest and stops,
+  so the panel does that while installing. Its loader is in `row.build`: use `loaderOf()` and `hasPlugins()` instead of comparing types
 - Folders the panel creates use plain English letters, because Java may fail to open others. The shown name can be in Thai.
   The main folder may still hold spaces or Thai letters
 

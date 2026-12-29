@@ -11,6 +11,8 @@ export interface Urls {
   forge: string
   forgeMaven: string
   neoforge: string
+  /** Arclight's releases on GitHub */
+  arclight: string
   adoptium: string
   modrinth: string
   /** Turns a player's name into their ID */
@@ -23,6 +25,7 @@ export const REAL_URLS: Urls = {
   forge: 'https://files.minecraftforge.net',
   forgeMaven: 'https://maven.minecraftforge.net',
   neoforge: 'https://maven.neoforged.net/releases',
+  arclight: 'https://api.github.com/repos/IzzelAliz/Arclight',
   adoptium: 'https://api.adoptium.net',
   modrinth: 'https://api.modrinth.com',
   names: 'https://api.mojang.com',
@@ -36,6 +39,8 @@ export interface Resolved extends FileSource {
   build?: string
   /** Set when the download is an installer that has to be run first */
   installer?: string
+  /** Set when the first start installs the rest. It then stops by itself, because the EULA is not accepted yet */
+  setsUp?: boolean
 }
 
 interface Manifest {
@@ -50,6 +55,9 @@ interface PaperBuild {
   channel: string
   downloads: Record<string, { url: string; checksums?: { sha256?: string } }>
 }
+
+/** Arclight is experimental, so only what was started for real is offered. Its Forge build for 1.21.1 does not start at all */
+const ARCLIGHT = '1.21.1'
 
 const RELEASE = /^\d+(\.\d+)+$/
 /** Older servers have the Log4Shell hole and need special start options, so they are left out for now */
@@ -122,6 +130,7 @@ export class Sources {
 
   /** Released versions the panel can install, newest first */
   versions(type: ServerType): Promise<string[]> {
+    if (type === 'arclight') return Promise.resolve([ARCLIGHT])
     return this.cached(`versions-${type}`, async () => {
       const released = new Set((await this.manifest()).versions.filter((v) => v.type === 'release').map((v) => v.id))
       let ids = [...released]
@@ -153,8 +162,26 @@ export class Sources {
     return (await this.mojangFile(version)).javaVersion?.majorVersion ?? guessJava(version)
   }
 
+  /** asked: "neoforge" for the newest, or "neoforge-1.0.1" for exactly that one */
+  private async arclight(version: string, asked?: string | null): Promise<Resolved> {
+    if (version !== ARCLIGHT) throw new UserError(`Arclight is offered for Minecraft ${ARCLIGHT} only.`)
+    const [, loader, exact] = /^(neoforge|fabric)(?:-([\d.]+))?$/.exec(asked ?? 'neoforge') ?? []
+    if (!loader) throw new UserError('Arclight works with NeoForge or Fabric here.')
+    const releases = await this.cached('arclight', () => getJson<{ prerelease: boolean; assets: { name: string; browser_download_url: string; digest?: string | null }[] }[]>(`${this.urls.arclight}/releases?per_page=100`))
+    for (const { assets } of releases.filter((r) => !r.prerelease)) {
+      for (const a of assets) {
+        const m = /^arclight-(\w+)-([\d.]+)-([\d.]+)(?:-\w+)?\.jar$/.exec(a.name)
+        if (m?.[1] !== loader || m[2] !== version || (exact && m[3] !== exact)) continue
+        const sha256 = /^sha256:([0-9a-f]{64})$/.exec(a.digest ?? '')?.[1]
+        return { url: a.browser_download_url, hash: sha256 ? { algo: 'sha256', value: sha256 } : undefined, jar: a.name, java: await this.javaFor(version), build: `${loader}-${m[3]}`, setsUp: true }
+      }
+    }
+    throw new UserError('Arclight has no stable build for this on its release page.')
+  }
+
   /** asked: the exact loader build, when a Server Pack was made with one */
   async resolve(type: ServerType, version: string, asked?: string | null): Promise<Resolved> {
+    if (type === 'arclight') return this.arclight(version, asked)
     if (asked && !/^\d+(\.\d+)+(-beta(\.\d+)?)?$/.test(asked)) throw new UserError('That loader version cannot be used.')
     if (asked && RELEASE.test(version) && compareVersions(version, OLDEST) < 0) throw new UserError(`Minecraft ${version} is too old for the panel. It supports ${OLDEST} and later.`)
     if (!asked && !(await this.versions(type)).includes(version)) throw new UserError(`Minecraft ${version} is not available for this type.`)

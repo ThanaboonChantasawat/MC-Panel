@@ -7,14 +7,14 @@ import { Button, Problem } from './ui.tsx'
 const short = new Intl.NumberFormat('en', { notation: 'compact' })
 
 /** Finds mods, plugins or datapacks for exactly this loader and version, and adds them with what they need */
-export function FindOnModrinth({ server, what, word }: { server: ServerInfo; what: 'mod' | 'datapack'; word: string }) {
+export function FindOnModrinth({ server, what, word }: { server: ServerInfo; what: 'mod' | 'plugin' | 'datapack'; word: string }) {
   const client = useQueryClient()
   const [typed, setTyped] = useState('')
   const [asked, setAsked] = useState<{ q: string; offset: number } | null>(null)
   const found = useQuery({ queryKey: ['find', server.id, what, asked], queryFn: () => api.findMods(server.id, what, asked!.q, asked!.offset), enabled: !!asked, placeholderData: keepPreviousData, staleTime: 60_000 })
   const add = useMutation({
     mutationFn: (m: { id: string; name: string }) => api.installFound(server.id, what, m.id),
-    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: [what === 'mod' ? 'mods' : 'datapacks', server.id] }), client.invalidateQueries({ queryKey: ['find', server.id, what] }), client.invalidateQueries({ queryKey: ['friends', server.id] })]),
+    onSettled: () => Promise.all([client.invalidateQueries({ queryKey: [what === 'datapack' ? 'datapacks' : 'mods', server.id] }), client.invalidateQueries({ queryKey: ['find', server.id, what] }), client.invalidateQueries({ queryKey: ['friends', server.id] })]),
   })
   const off = server.status === 'stopped'
   const can = (what === 'datapack' || off) && !server.job && !add.isPending
@@ -51,7 +51,7 @@ export function FindOnModrinth({ server, what, word }: { server: ServerInfo; wha
           <div className="flex flex-wrap items-center gap-3">
             {asked.offset > 0 && <Button onClick={() => setAsked({ ...asked, offset: asked.offset - 20 })}>Previous</Button>}
             {asked.offset + 20 < d.total && <Button onClick={() => setAsked({ ...asked, offset: asked.offset + 20 })}>More</Button>}
-            {!off && what === 'mod' && <p className="text-dim">Stop the server to add {word}s.</p>}
+            {!off && what !== 'datapack' && <p className="text-dim">Stop the server to add {word}s.</p>}
           </div>
         </>
       )}
@@ -62,7 +62,7 @@ export function FindOnModrinth({ server, what, word }: { server: ServerInfo; wha
 /** The starter set, for a server that was made without it */
 export function Suggested({ server, installed }: { server: ServerInfo; installed: string[] }) {
   const client = useQueryClient()
-  const list = useQuery({ queryKey: ['starter', server.type, server.version], queryFn: () => api.starter(server.type, server.version), staleTime: 600_000, retry: false })
+  const list = useQuery({ queryKey: ['starter', server.type, server.loader, server.version], queryFn: () => api.starter(server.type, server.version, server.loader), staleTime: 600_000, retry: false })
   const add = useMutation({
     mutationFn: (slug: string) => api.installFound(server.id, 'mod', slug),
     onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ['mods', server.id] }), client.invalidateQueries({ queryKey: ['friends', server.id] })]),

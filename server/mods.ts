@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import { MAX_MOD_BYTES, type ModAdded, type ModInfo, type ServerType } from '../shared/types.ts'
+import { MAX_MOD_BYTES, type ModAdded, type ModInfo, type Loader } from '../shared/types.ts'
 import { UserError } from './errors.ts'
 import { compareVersions } from './sources.ts'
 import { saveUpload } from './uploads.ts'
@@ -21,7 +21,7 @@ interface Place {
   /** Other kinds that load here too */
   also?: Kind
 }
-function placeFor(type: ServerType, version: string): Place | null {
+function placeFor(type: Loader, version: string): Place | null {
   if (type === 'vanilla') return null
   if (type === 'paper') return { folder: 'plugins', kind: 'plugin' }
   // NeoForge only got a file of its own with 1.20.5. Mods before that look the same as Forge mods
@@ -122,7 +122,7 @@ export class Mods {
   private before: () => Promise<void>
   private cache = new Map<string, { stamp: string; facts: JarFacts }>()
 
-  constructor(type: ServerType, version: string, folder: string, guard: () => void, before: () => Promise<void> = async () => {}) {
+  constructor(type: Loader, version: string, folder: string, guard: () => void, before: () => Promise<void> = async () => {}) {
     const place = placeFor(type, version)
     if (!place) throw new UserError('A Vanilla server cannot load mods. Make a Forge, NeoForge or Fabric server instead.', 409)
     this.place = place

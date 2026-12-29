@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { Item, PlayerDetails, PlayerInfo, PlayerPoint, Players as PlayerList } from '../shared/types.ts'
+import { hasPlugins, type Item, type PlayerDetails, type PlayerInfo, type PlayerPoint, type Players as PlayerList } from '../shared/types.ts'
 import { ASIDE, levelName } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
 import { getJson } from './download.ts'
@@ -143,7 +143,7 @@ export class Players {
     const done = { hours: Math.round((stat20('play_time') || stat20('play_one_minute')) / 7200) / 10, deaths: stat20('deaths'), mobs: stat20('mob_kills') }
     if (p.online && NAME.test(p.name)) {
       const d: NbtMap = {}
-      const paper = row.type === 'paper' ? 'minecraft:' : ''
+      const paper = hasPlugins(row.type) ? 'minecraft:' : ''
       for (const key of ['Pos', 'Health', 'foodLevel', 'XpLevel', 'Dimension', 'playerGameType', 'Inventory', 'equipment', 'EnderItems']) {
         const start = `${p.name} has the following entity data: `
         const said = await runner.ask(`${paper}data get entity ${p.name} ${key}`, (m) => (m.startsWith(start) || /^(Found no elements matching|No entity was found)/.test(m) ? 'done' : null), { ms: 3000 })
@@ -233,7 +233,7 @@ export class Players {
 
   private async say(runner: Runner, row: ServerRow, command: string): Promise<string> {
     const said = await runner.ask(
-      row.type === 'paper' ? `minecraft:${command}` : command,
+      hasPlugins(row.type) ? `minecraft:${command}` : command,
       (m) => (/^(Made|Nothing changed|Added|Removed|Banned|Unbanned|Kicked|Teleported|Set .* game mode|Whitelist is now|No player was found|No entity was found|That player|Player is (already|not)|Incorrect argument|Unknown or)/.test(m) ? 'done' : null),
       { ms: 4000, hide: false, needEnd: false },
     )

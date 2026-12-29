@@ -45,6 +45,11 @@ export async function inspectServer(at: string): Promise<FoundServer & { jar: st
   const base = { folder, name: path.basename(folder), eula, mods: (await readdir(path.join(folder, 'mods')).catch(() => [])).filter((f) => f.endsWith('.jar')).length }
   const options = process.platform === 'win32' ? 'win_args.txt' : 'unix_args.txt'
 
+  // Its folder also holds a whole mod loader, so this has to be looked for first
+  const arc = names.map((n) => /^arclight-(neoforge|forge|fabric)-(\d+(?:\.\d+)+)-([\d.]+).*\.jar$/i.exec(n)).find((m) => m)
+  if (arc) return { ...base, type: 'arclight', version: arc[2]!, build: `${arc[1]!.toLowerCase()}-${arc[3]}`, jar: arc[0] }
+  if (names.some((n) => /^arclight.*\.(jar|conf)$/i.test(n))) throw new UserError('This is an Arclight server, but its start file has another name. Give the .jar the name it had on Arclight’s release page, such as arclight-neoforge-1.21.1-1.0.1.jar.')
+
   const pack = await inspectPack(await lookInFolder(folder)).catch(() => null)
   if (pack?.type === 'forge' || pack?.type === 'neoforge') {
     const lib = pack.type === 'forge' ? `libraries/net/minecraftforge/forge/${pack.version}-${pack.build}` : `libraries/net/neoforged/neoforge/${pack.build}`
@@ -68,5 +73,5 @@ export async function inspectServer(at: string): Promise<FoundServer & { jar: st
     if (/paperclip/i.test(main) && id) return { ...base, type: 'paper', version: id, build: null, jar }
     if (/^net\.minecraft\./.test(main) && id && !jars.some((j) => /fabric/i.test(j))) return { ...base, type: 'vanilla', version: id, build: null, jar }
   }
-  throw new UserError('The panel could not tell what this server runs. It knows Vanilla, Paper, Fabric, Forge and NeoForge.')
+  throw new UserError('The panel could not tell what this server runs. It knows Vanilla, Paper, Fabric, Forge, NeoForge and Arclight.')
 }

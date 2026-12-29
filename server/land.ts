@@ -1,7 +1,7 @@
 import { mkdir, open, readdir, readFile, rm, stat, statfs } from 'node:fs/promises'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
-import type { Land, LandJob, LandRegion } from '../shared/types.ts'
+import { hasPlugins, type Land, type LandJob, type LandRegion } from '../shared/types.ts'
 import { levelName } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
 import { UserError } from './errors.ts'
@@ -251,7 +251,7 @@ export class LandMaker {
     if (this.runner.status !== 'running') return []
     if (Date.now() - this.seen.at < 10_000) return this.seen.list
     this.seen.at = Date.now()
-    const paper = this.row.type === 'paper' ? 'minecraft:' : ''
+    const paper = hasPlugins(this.row.type) ? 'minecraft:' : ''
     const list: typeof this.seen.list = []
     for (const { name } of this.online.players.filter((p) => /^\.?\w{1,20}$/.test(p.name)).slice(0, 20)) {
       const get = async (key: string) => {

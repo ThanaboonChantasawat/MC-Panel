@@ -124,6 +124,10 @@ export async function fakeWeb(): Promise<FakeWeb> {
     }),
     '/v3/assets/latest/21/hotspot': () => [{ binary: { package: { link: `${url}/java-package`, name: javaName, checksum: hash('sha256', java) } } }],
   }
+  json['/arclight/releases'] = () => [
+    { prerelease: true, assets: [{ name: 'arclight-neoforge-1.21.1-2.0.0.jar', browser_download_url: `${url}/wrong.jar` }] },
+    { prerelease: false, assets: ['forge', 'fabric', 'neoforge'].map((l) => ({ name: `arclight-${l}-1.21.1-1.0.1-8ec9529.jar`, browser_download_url: `${url}/vanilla.jar`, digest: `sha256:${hash('sha256', jar)}` })) },
+  ]
   const forge = (id: string) => `/net/minecraftforge/forge/${id}/forge-${id}-installer.jar`
   const files: Record<string, Buffer> = {
     '/vanilla.jar': jar, '/paper.jar': jar, '/java-package': java,

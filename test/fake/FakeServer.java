@@ -10,6 +10,7 @@ public class FakeServer {
     public static void main(String[] args) throws Exception {
         if (!Files.exists(Path.of("eula.txt")) || !Files.readString(Path.of("eula.txt")).contains("eula=true")) {
             log("You need to agree to the EULA in order to run the server. Go to eula.txt for more info.");
+            Files.writeString(Path.of("eula.txt"), "eula=false\n");
             return;
         }
         Properties p = new Properties();

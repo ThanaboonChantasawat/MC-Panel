@@ -3,7 +3,7 @@ import { readFile, rm } from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import type { Advice, Check, Preset, PresetRow, Slow, SpaceInfo } from '../shared/types.ts'
+import { loaderOf, type Advice, type Check, type Preset, type PresetRow, type Slow, type SpaceInfo } from '../shared/types.ts'
 import { levelName, worldFolders } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
 import { UserError } from './errors.ts'
@@ -42,7 +42,7 @@ export async function presets(row: ServerRow, mods: Mods | null, starters: { slu
   const missing = starters.filter((s) => !list.some((m) => plain(m.name).startsWith(plain(s.name))))
   const get = (k: string, or: string) => readProperty(row.folder, k).then((v) => v || or)
   const now = { view: await get('view-distance', '10'), simulation: await get('simulation-distance', '10'), compression: await get('network-compression-threshold', '256'), inviteOnly: await get('white-list', 'false'), flight: await get('allow-flight', 'false') }
-  const size = list.length > 100 ? 'big' : list.length > 15 || row.type === 'forge' || row.type === 'neoforge' ? 'some' : 'small'
+  const size = list.length > 100 ? 'big' : list.length > 15 || ['forge', 'neoforge'].includes(loaderOf(row)) ? 'some' : 'small'
   return Object.entries(plans).filter(([id]) => !id.startsWith('/')).map(([id, p]) => {
     const memory = Math.min(p.memory[size], limitGb)
     const yes = (v: string) => (v === 'true' ? 'On' : 'Off')
