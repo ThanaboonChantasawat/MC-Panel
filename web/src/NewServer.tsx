@@ -127,6 +127,7 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
             <li>The right Java is added if the laptop doesn't have it</li>
             {pack && <li>The pack is unpacked. Its own scripts are never run</li>}
             {(type === 'forge' || type === 'neoforge') && <li>{about.name} is installed, which takes a minute or two</li>}
+            <li>Want datapacks that change the land? Add them under Datapacks now, before the world exists</li>
             <li>You press Play</li>
           </ol>
           <p className="text-soft">{about.friends}</p>

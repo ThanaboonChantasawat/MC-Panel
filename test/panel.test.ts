@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, LogLine, ModInfo, PackUpload, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, LogLine, ModInfo, PackUpload, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -774,6 +774,56 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await p.client.waitFor(paper.id, 'stopped')
     await p.client.call('POST', url('server.properties').replace('/config?', '/config/undo?'))
     assert.match(props(), /motd=One/)
+  })
+
+  test('datapacks are added, ordered and turned off, also while the server is on', async () => {
+    const url = `/api/servers/${paper.id}/datapacks`
+    const pack = (files: Record<string, string>, meta: object = { pack_format: 48, description: [{ text: 'Hi ' }, 'there'] }, root = '') =>
+      fakeJar(Object.fromEntries([[`${root}pack.mcmeta`, JSON.stringify({ pack: meta })], ...Object.entries(files).map(([k, v]) => [root + k, v])]))
+    const add = async (name: string, body: Buffer) => {
+      const res = await fetch(`${p.client.base}${url}/${encodeURIComponent(name)}`, { method: 'PUT', body: new Uint8Array(body), headers: { 'Content-Type': 'application/octet-stream', cookie: p.client.cookie } })
+      return (await res.json()) as { text?: string; message?: string }
+    }
+    const live = { 'data/a/function/x.mcfunction': 'say hi' }
+    const packs = async () => ((await p.client.call('GET', url)).body as DatapackInfo[])
+    const names = async () => (await packs()).map((x) => `${x.name}${x.on ? '' : ' off'}${x.waits ? ' waits' : ''}`)
+    const enabled = async () => {
+      const n = p.panel.manager.runner(paper.id).lines.length
+      await p.client.call('POST', `/api/servers/${paper.id}/command`, { command: 'datapack list enabled' })
+      await new Promise((r) => setTimeout(r, 300))
+      return [...p.panel.manager.runner(paper.id).lines.slice(n).map((l) => l.text).join().matchAll(/file\/(.+?) \(world/g)].map((m) => m[1])
+    }
+    assert.match((await add('A.zip', pack(live))).text!, /next time/)
+    assert.match((await add('Deep.zip', pack(live, undefined, 'Deep-1.0/'))).text!, /next time/)
+    assert.ok(existsSync(path.join(paper.folder, 'world', 'datapacks', 'Deep', 'pack.mcmeta')))
+    assert.equal((await packs()).find((x) => x.name === 'A')!.description, 'Hi there')
+    assert.match((await add('mod.zip', fakeJar({ 'fabric.mod.json': '{}' }))).message!, /mod or plugin/)
+    assert.match((await add('look.zip', fakeJar({ 'pack.mcmeta': '{}', 'assets/x/a.png': '' }))).message!, /resource pack/)
+    assert.match((await add('A.zip', pack(live))).message!, /already here/)
+    assert.deepEqual(await names(), ['Deep', 'A'])
+
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    await new Promise((r) => setTimeout(r, 500))
+    assert.deepEqual(await enabled(), ['A.zip', 'Deep'], 'the top one is loaded last')
+    await p.client.call('POST', url, { order: ['A.zip', 'Deep'] })
+    assert.deepEqual(await enabled(), ['Deep', 'A.zip'])
+    assert.equal((await add('B.zip', pack(live))).text, 'It is on.')
+    assert.match((await add('Half.zip', pack({ 'data/half/recipe/x.json': '{' }))).text!, /one part of it did not load/)
+    assert.match((await add('Refused.zip', pack(live))).message!, /refused Refused\.zip/)
+    assert.match((await add('Ench.zip', pack({ 'data/a/enchantment/x.json': '{}' }))).text!, /after a restart/)
+    assert.match((await add('Land.zip', pack({ 'data/a/worldgen/biome/x.json': '{}' }))).message!, /Stop the server first/)
+    assert.equal((await p.client.call('PATCH', `${url}/A.zip`, { on: false })).body.text, 'Turned off.')
+    assert.deepEqual(await names(), ['Ench waits', 'Half', 'B', 'Deep', 'Refused off', 'A off'])
+    await act(paper.id, 'stop')
+    await p.client.waitFor(paper.id, 'stopped')
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    assert.ok(existsSync(path.join(paper.folder, 'world', 'datapacks-off', 'A.zip')), 'moved once the game let go of it')
+    assert.deepEqual(await names(), ['Ench', 'Half', 'B', 'Deep', 'Refused off', 'A off'])
+    await act(paper.id, 'stop')
+    await p.client.waitFor(paper.id, 'stopped')
+    assert.equal((await p.client.call('PATCH', `${url}/${encodeURIComponent('../x')}`, { on: false })).status, 404)
   })
 
   test('a server goes to Trash and comes back, even if its folder name and port are taken', async () => {

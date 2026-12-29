@@ -28,6 +28,9 @@ public class FakeServer {
         boolean saving = true;
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
         boolean deaf = false;
+        List<String> packs = new ArrayList<>();
+        Path packDir = Path.of(level, "datapacks");
+        if (Files.isDirectory(packDir)) try (var all = Files.list(packDir)) { all.map(f -> f.getFileName().toString()).sorted().forEach(packs::add); }
         for (String line; (line = in.readLine()) != null; ) {
             if (line.equals("stop") && !deaf) {
                 log("Stopping the server");
@@ -45,6 +48,25 @@ public class FakeServer {
                 if (Files.exists(Path.of("never-saves"))) continue;
                 Files.writeString(Path.of(level, "flushed"), "yes");
                 log("Saved the game");
+            }
+            else if (line.equals("datapack list enabled")) {
+                StringBuilder s = new StringBuilder("There are " + packs.size() + " data pack(s) enabled: [vanilla (built-in)]");
+                for (String x : packs) s.append(", [file/" + x + " (world)]");
+                log(s.toString());
+            }
+            else if (line.startsWith("datapack ")) {
+                String name = line.replaceAll(".*\"file/(.*)\".*", "$1");
+                if (line.startsWith("datapack disable")) { log("Disabling data pack [file/" + name + " (world)]"); packs.remove(name); }
+                else { log("Enabling data pack [file/" + name + " (world)]"); packs.add(name); }
+                log("Loaded 5 recipes");
+                log("Loaded 9 advancements");
+            }
+            else if (line.equals("minecraft:reload") || line.equals("reload")) {
+                log("Reloading!");
+                try (var all = Files.list(packDir)) { all.map(f -> f.getFileName().toString()).filter(f -> !packs.contains(f)).sorted().forEach(packs::add); }
+                if (Files.exists(packDir.resolve("Refused.zip"))) { log("Reload failed; keeping old data"); continue; }
+                if (Files.exists(packDir.resolve("Half.zip"))) log("Couldn't parse data file half:x from half:recipe/x.json");
+                log("Loaded 9 advancements");
             }
             else if (line.equals("saving")) log("saving is " + saving);
             else if (line.startsWith("build ")) Files.writeString(Path.of(level, "region", "r.0.0.mca"), line.substring(6));

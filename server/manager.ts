@@ -5,9 +5,10 @@ import { mkdir, rm, statfs, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Configs } from './configs.ts'
+import { Datapacks } from './datapacks.ts'
 import type { Db, ServerRow } from './db.ts'
 import { download } from './download.ts'
 import { messageOf, UserError } from './errors.ts'
@@ -38,6 +39,8 @@ interface Entry {
   job: { text: string; progress: number | null; stop: AbortController; done: Promise<unknown> } | null
   /** Set while a backup before a change is being made, so many changes at once share it */
   safety: Promise<void> | null
+  /** Started without any datapacks */
+  safe: boolean
 }
 
 const hidden = (e: Entry) => e.row.state === 'trashed' || e.row.state === 'detached'
@@ -56,6 +59,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   readonly backups: Backups
   readonly uploads: Uploads
   readonly configs: Configs
+  private packs: Datapacks
   private clock: NodeJS.Timeout
   private stopInstallers = new AbortController()
 
@@ -77,6 +81,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     this.backups = new Backups(db, dataDir)
     this.uploads = new Uploads(dataDir)
     this.configs = new Configs(db, dataDir)
+    this.packs = new Datapacks(db)
     void this.uploads.tidy(db.servers().map((r) => (JSON.parse(db.get(`pack:${r.id}`) ?? 'null') as { file: string } | null)?.file ?? ''))
     void this.backups.tidy(db.servers()).catch(() => {})
     this.clock = setInterval(() => this.tick(), 60_000)
@@ -112,7 +117,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   }
 
   private track(row: ServerRow): Entry {
-    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, mods: null, preparing: false, job: null, safety: null }
+    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, mods: null, preparing: false, job: null, safety: null, safe: false }
     this.entries.set(row.id, entry)
     let wasRunning = false
     entry.runner.on('change', () => {
@@ -121,6 +126,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         this.db.saveServer(entry.row)
         // The world keeps changing from here on, so no backup made earlier or meanwhile counts as the way back
         this.db.set(`since:${row.id}`, PLAYING)
+        // The order and new packs are only known to the game once it runs
+        if (!entry.safe) void this.packs.sync(row, entry.runner).catch((e) => entry.runner.say(`The datapacks could not be put in order. ${messageOf(e)}`))
       }
       wasRunning = entry.runner.status === 'running'
       this.changed(entry)
@@ -458,6 +465,52 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     return { waits: waits || (commands.length > 0 && runner.status !== 'running') }
   }
 
+  // Datapacks
+
+  async listDatapacks(id: string): Promise<DatapackInfo[]> {
+    return this.packs.list(this.entry(id).row)
+  }
+
+  private packReady(entry: Entry, world: boolean) {
+    if (entry.row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
+    if (world && (entry.runner.alive || entry.preparing)) throw new UserError('This datapack changes the land. Stop the server first.', 409)
+    if (entry.preparing || (entry.runner.alive && entry.runner.status !== 'running')) throw new UserError('Wait until the server is fully on or off.', 409)
+  }
+
+  async addDatapack(id: string, name: string, body: Readable): Promise<{ text: string }> {
+    const entry = this.entry(id)
+    this.packReady(entry, false)
+    const got = await this.packs.receive(entry.row, name, body)
+    try {
+      this.packReady(entry, got.facts.world)
+      if (!entry.runner.alive) await this.safety(entry, 'Before changing datapacks')
+      return { text: await this.run(entry, 'Adding the datapack', () => this.packs.add(entry.row, got, entry.runner)) }
+    } finally {
+      await rm(got.temp, { force: true }).catch(() => {})
+    }
+  }
+
+  async setDatapack(id: string, file: string, on: boolean): Promise<{ text: string }> {
+    const entry = this.entry(id)
+    this.packReady(entry, (await this.packs.find(entry.row, file)).world)
+    if (!entry.runner.alive) await this.safety(entry, 'Before changing datapacks')
+    return { text: await this.run(entry, 'Changing datapacks', () => this.packs.set(entry.row, file, on, entry.runner)) }
+  }
+
+  async orderDatapacks(id: string, order: string[]) {
+    const entry = this.entry(id)
+    this.packReady(entry, false)
+    await this.run(entry, 'Changing datapacks', () => this.packs.order(entry.row, order, entry.runner))
+  }
+
+  async safeStart(id: string) {
+    const entry = this.entry(id)
+    if (entry.row.type !== 'vanilla' && entry.row.type !== 'paper') throw new UserError('Safe mode also leaves out the data of mods, which would damage this world. Turn off the broken datapack instead.', 409)
+    this.mustBeOff(entry)
+    await this.safety(entry, 'Before safe mode')
+    await this.start(id, true)
+  }
+
   private nextPort() {
     const taken = new Set(this.shown().map((e) => e.row.port))
     let port = FIRST_PORT
@@ -587,7 +640,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     return this.info(entry)
   }
 
-  async start(id: string) {
+  /** safe: only the game's own data is loaded, to get in when a datapack is broken */
+  async start(id: string, safe = false) {
     const entry = this.entry(id)
     const { row, runner } = entry
     if (this.closing) throw new UserError('The panel is closing.', 409)
@@ -600,6 +654,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       if (!existsSync(path.join(row.folder, row.jar))) throw new UserError(`The server file is missing from ${row.folder}.`)
       // Written here, after the last run and before the next, because a server writes some files again when it stops
       for (const line of await this.configs.flush(row)) runner.say(line)
+      await this.packs.settle(row)
       const port = await readPort(row.folder)
       if (port && port !== row.port) {
         row.port = port
@@ -619,7 +674,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       // Forge starts from files of options. Memory comes after the owner's own file, so the setting in the panel wins
       const own = existsSync(path.join(row.folder, 'user_jvm_args.txt')) ? ['@user_jvm_args.txt'] : []
       const launch = row.jar.endsWith('.txt') ? [...own, ...memory, ...utf8, `@${row.jar}`] : [...memory, ...utf8, '-jar', row.jar]
-      runner.start(java, [...launch, 'nogui'], row.folder)
+      entry.safe = safe
+      runner.start(java, [...launch, 'nogui', ...(safe ? ['--safeMode'] : [])], row.folder)
     } finally {
       entry.install = null
       if (entry.preparing) {

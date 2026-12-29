@@ -72,7 +72,7 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [x] Drag a Server Pack (.zip) from the PC onto the page and unpack it as a new server (`server/packs.ts`). Tried with a pack made
   from real mods, not yet with one downloaded from CurseForge
 - [x] Drag .jar files onto the page to install mods/plugins; enable/disable each one (`server/mods.ts`)
-- [ ] Datapacks: drag a .zip, turn on/off, change the order (see below). Modrinth search comes in Phase 3
+- [x] Datapacks: drag a .zip, turn on/off, change the order (`server/datapacks.ts`). They have their own tab instead of being beside mods
 - [x] Forge (the panel runs the installer)
 - [x] NeoForge, the same way as Forge (`server/installer.ts`)
 - [x] World backups: manual, scheduled, keep the latest N
@@ -208,7 +208,8 @@ Live map (BlueMap/Dynmap), Discord, auto-stop when empty, Wake-on-LAN, player st
 - Accept a .zip or folder with `pack.mcmeta` at its top level. If it is one folder deeper, fix that. If the file is really a mod or a
   resource pack, say so. Compare the pack's format numbers with the server version and warn when they do not match
 - Running server: `minecraft:reload`, then `datapack list`, `datapack enable "file/<name>" first|last|before|after`, `datapack disable`.
-  Put quotes around names and check them. On Paper always write `minecraft:reload`; the plain `/reload` restarts plugins
+  Put quotes around names and check them. On Paper always write `minecraft:reload`; the plain `/reload` restarts plugins.
+  Forge does not know the long name, so everywhere else it is plain `reload`
 - After every change read the log. A broken pack can make the whole reload fail and keep the old data: say which pack, and switch it off
 - Order matters: the last one loaded wins, so the top of our list is loaded last
 - Enchantments, damage types and other dynamic registries need a real restart too: `/reload` looks fine but changes nothing. Inspect
@@ -216,7 +217,8 @@ Live map (BlueMap/Dynmap), Discord, auto-stop when empty, Wake-on-LAN, player st
 - Packs that change land or add dimensions (look for `worldgen` or `dimension` in their data) also need one and affect only new land.
   Back up first, and warn before turning one off or removing it, because the world may then not open correctly
 - Offer datapacks on the New server page too, since land packs are best added before the world exists
-- If a server does not start because of a pack, offer a start in safe mode (`--safeMode` loads only the vanilla pack)
+- If a server does not start because of a pack, offer a start in safe mode (`--safeMode` loads only the vanilla pack). Only on Vanilla
+  and Paper: with mods it also leaves out their data. Forge never closes by itself after this failure, so the panel closes it
 
 ### Starter mods
 

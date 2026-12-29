@@ -162,6 +162,20 @@ export interface ConfigHit {
   value: string
 }
 
+export interface DatapackInfo {
+  file: string
+  name: string
+  description: string
+  on: boolean
+  when: 'now' | 'restart'
+  /** Changes the land or adds dimensions, so taking it away can damage the world */
+  world: boolean
+  /** Whether it is made for this Minecraft version. null when that is not known */
+  fits: boolean | null
+  /** Changed while the server was on, and only used after a restart */
+  waits: boolean
+}
+
 export interface FolderList {
   folder: string
   parent: string | null

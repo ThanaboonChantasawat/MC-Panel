@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -50,11 +50,15 @@ export const api = {
   create: (b: NewServer) => call<ServerInfo>('POST', '/api/servers', b),
   update: (id: string, b: { name?: string; minRam?: number; maxRam?: number }) => call<ServerInfo>('PATCH', `/api/servers/${id}`, b),
   remove: (id: string) => call('DELETE', `/api/servers/${id}`),
-  act: (id: string, action: 'start' | 'stop' | 'restart' | 'kill' | 'retry') => call('POST', `/api/servers/${id}/${action}`),
+  act: (id: string, action: 'start' | 'stop' | 'restart' | 'kill' | 'retry' | 'safe') => call('POST', `/api/servers/${id}/${action}`),
   mods: (id: string) => call<ModInfo[]>('GET', `/api/servers/${id}/mods`),
   addMod: (id: string, file: File, onPercent: (percent: number) => void) =>
     sendFile<ModAdded>(`/api/servers/${id}/mods/${encodeURIComponent(file.name)}`, file, onPercent),
   setMod: (id: string, file: string, on: boolean) => call<{ turnedOff: string[] }>('PATCH', `/api/servers/${id}/mods/${encodeURIComponent(file)}`, { on }),
+  datapacks: (id: string) => call<DatapackInfo[]>('GET', `/api/servers/${id}/datapacks`),
+  addDatapack: (id: string, file: File, onPercent: (percent: number) => void) => sendFile<{ text: string }>(`/api/servers/${id}/datapacks/${encodeURIComponent(file.name)}`, file, onPercent),
+  setDatapack: (id: string, file: string, on: boolean) => call<{ text: string }>('PATCH', `/api/servers/${id}/datapacks/${encodeURIComponent(file)}`, { on }),
+  orderDatapacks: (id: string, order: string[]) => call('POST', `/api/servers/${id}/datapacks`, { order }),
   configs: (id: string) => call<ConfigItem[]>('GET', `/api/servers/${id}/configs`),
   searchConfigs: (id: string, q: string) => call<ConfigHit[]>('GET', `/api/servers/${id}/configs/search?q=${encodeURIComponent(q)}`),
   config: (id: string, file: string, text: boolean) => call<ConfigFile>('GET', `/api/servers/${id}/config?file=${encodeURIComponent(file)}${text ? '&text=1' : ''}`),

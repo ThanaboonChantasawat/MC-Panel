@@ -1,0 +1,99 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
+import { MAX_MOD_BYTES, type DatapackInfo, type ServerInfo } from '../../shared/types.ts'
+import { api } from './api.ts'
+import { DropBox } from './drop.tsx'
+import { Button, Problem } from './ui.tsx'
+
+export function DatapacksTab({ server }: { server: ServerInfo }) {
+  const client = useQueryClient()
+  const key = ['datapacks', server.id, server.status]
+  const packs = useQuery({ queryKey: key, queryFn: () => api.datapacks(server.id) })
+  const [note, setNote] = useState('')
+  const [asking, setAsking] = useState<string | null>(null)
+  const on = server.status !== 'stopped'
+  const busy = !!server.job || (on && server.status !== 'running')
+  const refresh = () => client.invalidateQueries({ queryKey: ['datapacks', server.id] })
+  const add = useMutation({
+    mutationFn: async (files: File[]) => {
+      const said: string[] = []
+      for (const file of files) {
+        setNote(`Sending ${file.name}`)
+        try {
+          if (file.size > MAX_MOD_BYTES) throw new Error('This file is too large.')
+          const r = await api.addDatapack(server.id, file, (p) => setNote(p < 100 ? `Sending ${file.name}, ${p}%` : `Checking ${file.name}`))
+          said.push(`${file.name}: ${r.text}`)
+        } catch (e) {
+          said.push(`${file.name}: ${(e as Error).message}`)
+        }
+      }
+      setNote(said.join('\n'))
+    },
+    onSettled: refresh,
+  })
+  const flip = useMutation({
+    mutationFn: (p: DatapackInfo) => api.setDatapack(server.id, p.file, !p.on),
+    onSuccess: (r, p) => setNote(r.text && `${p.name}: ${r.text}`),
+    onSettled: () => { setAsking(null); void refresh() },
+  })
+  const order = useMutation({ mutationFn: (files: string[]) => api.orderDatapacks(server.id, files), onSettled: refresh })
+  const list = packs.data ?? []
+  const active = list.filter((p) => p.on)
+  const shift = (i: number, by: number) => {
+    const files = active.map((p) => p.file)
+    ;[files[i], files[i + by]] = [files[i + by]!, files[i]!]
+    order.mutate([...files, ...list.filter((p) => !p.on).map((p) => p.file)])
+  }
+  const working = busy || flip.isPending || order.isPending || add.isPending
+
+  const row = (p: DatapackInfo, i: number) => (
+    <li key={p.file} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-raised py-3">
+      {p.on && active.length > 1 && (
+        <span className="flex">
+          <button type="button" aria-label={`Move ${p.name} up`} disabled={i === 0 || working} onClick={() => shift(i, -1)} className="min-h-11 min-w-11 bg-raised disabled:opacity-40">↑</button>
+          <button type="button" aria-label={`Move ${p.name} down`} disabled={i === active.length - 1 || working} onClick={() => shift(i, 1)} className="min-h-11 min-w-11 bg-raised disabled:opacity-40">↓</button>
+        </span>
+      )}
+      <span className="min-w-0 flex-[1_1_14rem] wrap-anywhere">
+        <span className="font-medium">{p.name}</span>
+        {p.description && <span className="block text-[15px] text-dim">{p.description}</span>}
+        {p.world && <span className="block text-[15px] text-dim">Changes the land or adds worlds. Only new land is affected</span>}
+        {p.fits === false && <span className="block text-[15px] text-play">Made for another Minecraft version</span>}
+        {p.waits && <span className="block text-[15px] text-play">Used after a restart</span>}
+      </span>
+      {on && !p.waits && <span className="text-sm text-dim">{p.when === 'now' ? 'Applies now' : 'Needs restart'}</span>}
+      <button
+        type="button" role="switch" aria-checked={p.on} aria-label={p.name} disabled={working || (on && p.world)}
+        onClick={() => (p.on && p.world ? setAsking(p.file) : flip.mutate(p))}
+        className={`min-h-11 w-18 shrink-0 font-semibold disabled:cursor-not-allowed disabled:opacity-60 ${p.on ? 'bg-good text-good-ink' : 'bg-raised'}`}
+      >
+        {p.on ? 'On' : 'Off'}
+      </button>
+      {asking === p.file && (
+        <div className="flex w-full flex-wrap items-center gap-3 bg-side p-4">
+          <p className="flex-[1_1_16rem]">The world may not open correctly without {p.name}, and places it added can be lost. A backup is made first.</p>
+          <Button onClick={() => setAsking(null)}>Keep it on</Button>
+          <Button look="bad" disabled={working} onClick={() => flip.mutate(p)}>Turn it off</Button>
+        </div>
+      )}
+    </li>
+  )
+
+  return (
+    <div className="flex flex-col gap-6">
+      <DropBox
+        title={busy ? 'Wait until the server is fully on or off' : 'Drop datapacks as .zip here'} accept=".zip" many disabled={working}
+        help="Players do not need to install these. Ones that change the land are best added before the first Play." onFiles={(f) => !working && add.mutate(f)}
+      />
+      <Problem>{packs.error?.message ?? flip.error?.message ?? order.error?.message}</Problem>
+      <p aria-live="polite" className="whitespace-pre-line text-soft empty:hidden">{note}</p>
+      {packs.data && list.length === 0 && <p className="text-dim">No datapacks yet.</p>}
+      {list.length > 0 && (
+        <section aria-label="Datapacks">
+          {active.length > 1 && <p className="pb-2 text-dim">When two packs change the same thing, the one higher up wins.</p>}
+          <ul>{list.map(row)}</ul>
+        </section>
+      )}
+    </div>
+  )
+}

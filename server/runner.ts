@@ -84,11 +84,14 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   }
 
   private read(raw: string) {
+    const child = this.child
     const text = stripVTControlCharacters(raw)
     if (!this.answers(text)) this.say(text, 'out')
     if (this.status !== 'starting') return
     // Chat cannot fake these, because nobody can be on before the server is ready
     if (/\bDone \([\d.,]+ ?m?s\)!/.test(text)) return this.set({ status: 'running', phase: '', progress: null })
+    // Forge stays open for ever after this. The world was not opened yet, so closing it is safe
+    if (/^(?:.*: )?Failed to load datapacks, can't proceed/.test(text)) setTimeout(() => this.status === 'starting' && child?.kill('SIGKILL'), 4000)
     const area = /Preparing spawn area: (\d+)%/.exec(text)
     if (area) return this.set({ phase: 'Almost ready', progress: 60 + Math.round(Number(area[1]) * 0.35) })
     if (/Preparing level|Preparing start region|Loading \d+ persistent chunks/.test(text)) return this.set({ phase: 'Opening the world', progress: 55 })
@@ -160,6 +163,10 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
     const broken = [...new Set([...text.matchAll(/Failed to create mod instance\. ModID: ([^\s,]+)/g)].map((m) => m[1]))].join(', ')
     if (broken && /for invalid dist DEDICATED_SERVER/.test(text)) return `This mod works only in the players’ own game, not on a server: ${broken}. Turn it off under Mods.`
     if (broken) return `This mod could not be loaded: ${broken}. Turn it off under Mods, or try another version of it.`
+    if (/Failed to load datapacks, can't proceed/.test(text)) {
+      const packs = [...new Set([...text.matchAll(/from pack file\/(.+?)(?=\s*$)/gm)].map((m) => m[1]))].join(', ')
+      return `${packs ? `This datapack is broken or made for another Minecraft version: ${packs}` : 'A datapack is broken or made for another Minecraft version'}. Turn it off under Datapacks.`
+    }
     const recent = lines.slice(-200).map((l) => l.text).join('\n')
     if (/You need to agree to the EULA/i.test(recent)) return 'The Minecraft EULA has not been accepted for this server.'
     if (/FAILED TO BIND TO PORT|Address already in use/i.test(recent)) return 'Another program is using this server’s port.'

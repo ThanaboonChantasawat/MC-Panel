@@ -138,6 +138,7 @@ export async function buildApp(options: AppOptions) {
 
   const actions: Record<string, (id: string) => unknown> = {
     start: (id) => manager.start(id),
+    safe: (id) => manager.safeStart(id),
     stop: (id) => manager.stop(id),
     kill: (id) => manager.runner(id).kill(),
     retry: (id) => manager.retry(id),
@@ -209,6 +210,23 @@ export async function buildApp(options: AppOptions) {
   app.patch<ByFile & { Body: { on: boolean } }>('/api/servers/:id/mods/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
     manager.mods(req.params.id).set(req.params.file, req.body.on),
   )
+
+  app.get<ById>('/api/servers/:id/datapacks', async (req) => manager.listDatapacks(req.params.id))
+  app.put<ByFile>('/api/servers/:id/datapacks/:file', { bodyLimit: MAX_MOD_BYTES }, async (req) => {
+    try {
+      return await manager.addDatapack(req.params.id, req.params.file, fileBody(req))
+    } catch (e) {
+      req.raw.resume()
+      throw e
+    }
+  })
+  app.patch<ByFile & { Body: { on: boolean } }>('/api/servers/:id/datapacks/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
+    manager.setDatapack(req.params.id, req.params.file, req.body.on),
+  )
+  app.post<ById & { Body: { order: string[] } }>('/api/servers/:id/datapacks', { schema: body({ order: { type: 'array', maxItems: 1000, items: text(1, 200) } }) }, async (req) => {
+    await manager.orderDatapacks(req.params.id, req.body.order)
+    return { ok: true }
+  })
 
   // Settings files. Their names hold slashes, so they are sent as a query
 
