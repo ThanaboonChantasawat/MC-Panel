@@ -79,7 +79,9 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [x] Automatic backup of world + mods + config before any mod, plugin or version change, with one-click undo
 - [x] "Save this point": a named backup made from the phone while playing
 - [x] Restore a world from a backup (`server/backups.ts`). Checked for real on Paper 1.21.1, Forge 1.20.1 and 26.4.1
-- [ ] Edit `server.properties` and mod/plugin config files, as a form or as text, with search across all files (see below)
+- [x] Edit `server.properties` and mod/plugin config files, as a form or as text, with search across all files (see below) (`server/configs.ts`,
+  `server/formats.ts`). Live changes only through commands (difficulty, invite list) and Forge's own file watching. **Left out:** the
+  Management Protocol of 1.21.9+, and plugin reload commands
 - [ ] "Make zip for friends": the mods friends must install, leaving out server-only ones
 - [ ] A page that explains how to let friends in from outside (see `docs/api-notes.md`)
 - [ ] Command suggestions in the console, including commands from mods and plugins (see below)

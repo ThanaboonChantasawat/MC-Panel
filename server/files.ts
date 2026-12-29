@@ -54,7 +54,7 @@ export async function writeProperties(folder: string, values: Record<string, str
   )
 }
 
-const decodeProperty = (s: string) => s.replace(/\\(u([0-9a-fA-F]{4})|.)/g, (_, c: string, hex?: string) => (hex ? String.fromCharCode(parseInt(hex, 16)) : ({ n: '\n', t: '\t', r: '\r' }[c] ?? c)))
+export const decodeProperty = (s: string) => s.replace(/\\(u([0-9a-fA-F]{4})|.)/g, (_, c: string, hex?: string) => (hex ? String.fromCharCode(parseInt(hex, 16)) : ({ n: '\n', t: '\t', r: '\r' }[c] ?? c)))
 
 export async function readProperty(folder: string, key: string): Promise<string | null> {
   const text = await readFile(path.join(folder, 'server.properties'), 'utf8').catch(() => '')

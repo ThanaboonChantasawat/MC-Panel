@@ -1,4 +1,4 @@
-import type { Backups, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -55,6 +55,12 @@ export const api = {
   addMod: (id: string, file: File, onPercent: (percent: number) => void) =>
     sendFile<ModAdded>(`/api/servers/${id}/mods/${encodeURIComponent(file.name)}`, file, onPercent),
   setMod: (id: string, file: string, on: boolean) => call<{ turnedOff: string[] }>('PATCH', `/api/servers/${id}/mods/${encodeURIComponent(file)}`, { on }),
+  configs: (id: string) => call<ConfigItem[]>('GET', `/api/servers/${id}/configs`),
+  searchConfigs: (id: string, q: string) => call<ConfigHit[]>('GET', `/api/servers/${id}/configs/search?q=${encodeURIComponent(q)}`),
+  config: (id: string, file: string, text: boolean) => call<ConfigFile>('GET', `/api/servers/${id}/config?file=${encodeURIComponent(file)}${text ? '&text=1' : ''}`),
+  saveConfig: (id: string, file: string, b: { hash: string; text?: string; changes?: { id: string; value: string | number | boolean }[] }) =>
+    call<{ waits: boolean }>('PUT', `/api/servers/${id}/config?file=${encodeURIComponent(file)}`, b),
+  undoConfig: (id: string, file: string) => call('POST', `/api/servers/${id}/config/undo?file=${encodeURIComponent(file)}`),
   folders: (at: string) => call<FolderList>('GET', `/api/folders?at=${encodeURIComponent(at)}`),
   found: (at: string) => call<FoundServer>('GET', `/api/found?at=${encodeURIComponent(at)}`),
   importServer: (b: { folder: string; name: string; eula: boolean }) => call<ServerInfo>('POST', '/api/import', b),

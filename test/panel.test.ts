@@ -6,12 +6,13 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, LogLine, ModInfo, PackUpload, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, LogLine, ModInfo, PackUpload, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
 import { listZip, safeTarget } from '../server/zip.ts'
 import { UserError } from '../server/errors.ts'
+import { applyChanges, scan, type Format } from '../server/formats.ts'
 import { encodeProperty, folderName } from '../server/files.ts'
 import { Mods } from '../server/mods.ts'
 import { explainMods, messageOfLine, Runner } from '../server/runner.ts'
@@ -209,6 +210,52 @@ test('a database from the first version is upgraded without losing servers', () 
 test('zip entries that would leave the folder are refused', () => {
   for (const n of ['../a', 'a/../../b', '/a', 'C:/a', 'a\\b', 'a/con', 'a/nul.txt', 'x. ', '']) assert.throws(() => safeTarget(tempDir('zip'), n), UserError, n)
   assert.ok(safeTarget('x', 'world/ไทย (1).dat').endsWith('ไทย (1).dat'))
+})
+
+describe('settings files', () => {
+  const value = (format: Format, text: string, key: string) => scan(format, text).find((e) => e.id === JSON.stringify(key.split('/')))
+  const change = (format: Format, text: string, key: string, v: string | number | boolean) => applyChanges(format, text, [{ id: JSON.stringify(key.split('/')), value: v }])
+
+  test('server.properties keeps its order, comments and unknown keys', () => {
+    const text = '#Minecraft server properties\r\nmotd=\\u0E44\\u0E17\\u0E22 a\r\nview-distance=10\r\nquery.port=25565\r\nstrange key=x\r\nempty=\r\nlevel-type=minecraft\\:normal\r\nrcon.password=hunter2\r\n'
+    assert.equal(value('properties', text, 'motd')!.value, 'ไทย a')
+    assert.equal(value('properties', text, 'level-type')!.value, 'minecraft:normal')
+    assert.deepEqual([value('properties', text, 'rcon.password')!.value, value('properties', text, 'rcon.password')!.secret], ['', true])
+    assert.equal(change('properties', text, 'view-distance', 7), text.replace('=10', '=7'))
+    assert.equal(change('properties', text, 'empty', 'a\\b'), text.replace('empty=', 'empty=a\\\\b'))
+    assert.throws(() => change('properties', text, 'view-distance', 99), /View distance cannot be higher than 32/)
+    assert.throws(() => change('properties', text, 'view-distance', NaN), /must be a number/)
+  })
+
+  const toml = ['#General', '[server]', '\t#How fast it goes', '\t#Range: 0.0 ~ 1.0', '\tspeed = 0.5 # keep', '\t#Allowed Values: LOW, HIGH', '\tmode = "LOW"', '\tlist = ["a = 1",', '\t  "b"]', '\ton = true', '\t"odd key" = 5', 'text = """', 'fake = 1', '"""', '[[many]]', 'x = 1', ''].join('\n')
+  test('mod settings get their help, limits and choices from the comments', () => {
+    const speed = value('toml', toml, 'server/speed')!
+    assert.deepEqual([speed.value, speed.min, speed.max, speed.help], [0.5, 0, 1, 'How fast it goes'])
+    assert.deepEqual(value('toml', toml, 'server/mode')!.options, ['LOW', 'HIGH'])
+    assert.deepEqual(scan('toml', toml).map((e) => e.key), ['speed', 'mode', 'on', 'odd key'], 'only simple values that are really there')
+    assert.equal(change('toml', toml, 'server/speed', 1), toml.replace('0.5 # keep', '1.0 # keep'))
+    assert.equal(change('toml', toml, 'server/mode', 'HIGH'), toml.replace('"LOW"', '"HIGH"'))
+    assert.throws(() => change('toml', toml, 'server/mode', 'MID'), /must be one of: LOW, HIGH/)
+    assert.throws(() => scan('toml', 'a = = 1'), UserError)
+  })
+
+  test('JSON with comments and loose commas is read and changed in place', () => {
+    const text = '\uFEFF{\n  // Greeting\n  "hi": "a\\"b",\n  nested: { \'x\': 1.5, "list": [1, {"y": 2}], /* off */ on: false, },\n  "none": null\n}\n'
+    assert.deepEqual(scan('json', text).map((e) => [e.section, e.key, e.value, e.help]), [['', 'hi', 'a"b', 'Greeting'], ['nested', 'x', 1.5, null], ['nested', 'on', false, 'off']])
+    assert.equal(change('json', text, 'nested/on', true), text.replace('false', 'true'))
+    assert.equal(change('json', text, 'hi', 'ไทย\n'), text.replace('"a\\"b"', '"ไทย\\n"'))
+    for (const bad of ['{', '{"a":}', '{"a":1 "b":2}', '{} x', '{"a": tru}']) assert.throws(() => scan('json', bad), UserError, bad)
+  })
+
+  test('YAML keeps its layout, and a text that looks like something else gets quotes', () => {
+    const text = "# Top\na: hello # keep\nb:\n  # Many\n  c: 'it''s'\n  d: 5\n  e: |\n    long\n  f: [1, 2]\non: yes please\n"
+    assert.equal(value('yaml', text, 'b/c')!.value, "it's")
+    assert.equal(value('yaml', text, 'b/d')!.help, null)
+    assert.equal(change('yaml', text, 'a', 'true'), text.replace('hello', '"true"'))
+    assert.equal(change('yaml', text, 'a', 'x: y'), text.replace('hello', '"x: y"'))
+    assert.equal(change('yaml', text, 'b/c', "don't"), text.replace("'it''s'", "'don''t'"))
+    assert.throws(() => scan('yaml', 'a: [1'), UserError)
+  })
 })
 
 describe('Server Packs', () => {
@@ -689,6 +736,44 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await m.backups.prune(paper.id, 2)
     assert.equal((await kinds()).filter((k) => k === 'scheduled').length, 2)
     assert.equal((await kinds()).filter((k) => k !== 'scheduled').length, before)
+  })
+
+  test('settings are saved, wait while the server is on, and can be undone', async () => {
+    const url = (f: string) => `/api/servers/${paper.id}/config?file=${encodeURIComponent(f)}`
+    const id = (k: string) => JSON.stringify([k])
+    const get = async (f = 'server.properties') => (await p.client.call('GET', url(f))).body as ConfigFile
+    const put = async (b: object, f = 'server.properties') => p.client.call('PUT', url(f), b)
+    const props = () => read(path.join(paper.folder, 'server.properties'))
+    mkdirSync(path.join(paper.folder, 'config', 'deep'), { recursive: true })
+    writeFileSync(path.join(paper.folder, 'config', 'deep', 'a.json'), '{"chunkSpeed": 3, "apiToken": "s3cret"}')
+    const files = ((await p.client.call('GET', `/api/servers/${paper.id}/configs`)).body as ConfigItem[]).map((f) => f.file)
+    assert.ok(files.includes('config/deep/a.json') && files.includes('server.properties') && !files.some((f) => /eula|ops\.json/.test(f)))
+    assert.deepEqual((await p.client.call('GET', `/api/servers/${paper.id}/configs/search?q=chunk%20speed`)).body.map((h: ConfigHit) => [h.file, h.value]), [['config/deep/a.json', '3']])
+    assert.ok(!JSON.stringify([(await p.client.call('GET', `/api/servers/${paper.id}/configs/search?q=token`)).body, await get('config/deep/a.json')]).includes('s3cret'))
+    for (const f of ['../x.txt', 'eula.txt', 'C:/Windows/win.ini', 'config/deep/../../eula.txt']) assert.equal((await p.client.call('GET', url(f))).status, 404, f)
+
+    const first = await get()
+    assert.equal((await put({ hash: first.hash, changes: [{ id: id('motd'), value: 'One' }] })).status, 200)
+    assert.match(props(), /motd=One/)
+    assert.equal((await put({ hash: first.hash, changes: [{ id: id('motd'), value: 'Two' }] })).status, 409, 'someone else changed it')
+    assert.equal((await put({ hash: (await get('config/deep/a.json')).hash, text: '{oops' }, 'config/deep/a.json')).status, 400)
+
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    assert.deepEqual((await put({ hash: (await get()).hash, changes: [{ id: id('motd'), value: 'Three' }] })).body, { waits: true })
+    const waiting = await get()
+    assert.deepEqual([waiting.held, waiting.entries!.find((e) => e.key === 'motd')!.value], [true, 'Three'])
+    assert.match(props(), /motd=One/, 'not while it is on')
+    // The server writes the file again before it stops
+    writeFileSync(path.join(paper.folder, 'server.properties'), `${props()}added-by-game=1\n`)
+    await act(paper.id, 'restart')
+    await p.client.waitFor(paper.id, 'starting')
+    await p.client.waitFor(paper.id, 'running')
+    assert.match(props(), /motd=Three[^]*added-by-game=1/)
+    await act(paper.id, 'stop')
+    await p.client.waitFor(paper.id, 'stopped')
+    await p.client.call('POST', url('server.properties').replace('/config?', '/config/undo?'))
+    assert.match(props(), /motd=One/)
   })
 
   test('a server goes to Trash and comes back, even if its folder name and port are taken', async () => {

@@ -210,6 +210,40 @@ export async function buildApp(options: AppOptions) {
     manager.mods(req.params.id).set(req.params.file, req.body.on),
   )
 
+  // Settings files. Their names hold slashes, so they are sent as a query
+
+  type ByConfig = ById & { Querystring: { file: string; text?: string } }
+  const one = { type: 'object', properties: { file: text(1, 500), text: text(0, 1) }, required: ['file'] }
+  app.get<ById>('/api/servers/:id/configs', async (req) => manager.configs.list(manager.config(req.params.id).row))
+  app.get<ById & { Querystring: { q: string } }>('/api/servers/:id/configs/search', async (req) => manager.configs.search(manager.config(req.params.id).row, String(req.query.q ?? '').slice(0, 100)))
+  app.get<ByConfig>('/api/servers/:id/config', { schema: { querystring: one } }, async (req) => manager.configs.read(manager.config(req.params.id).row, req.query.file, req.query.text === '1'))
+  app.put<ByConfig & { Body: { hash: string; text?: string; changes?: { id: string; value: string | number | boolean }[] } }>(
+    '/api/servers/:id/config',
+    {
+      bodyLimit: 3 * 1024 * 1024,
+      schema: {
+        querystring: one,
+        ...body(
+          {
+            hash: text(1, 64), text: { type: 'string' },
+            changes: { type: 'array', maxItems: 2000, items: { type: 'object', required: ['id', 'value'], properties: { id: text(1, 2000), value: { type: ['boolean', 'number', 'string'] } } } },
+          },
+          ['hash'],
+        ),
+      },
+    },
+    async (req) => {
+      const { hash, text, changes } = req.body
+      if ((text === undefined) === !changes) throw new UserError('Some of what was sent is missing or not valid.')
+      return manager.saveConfig(req.params.id, req.query.file, hash, changes ? { changes } : { text: text! })
+    },
+  )
+  app.post<ByConfig>('/api/servers/:id/config/undo', { schema: { querystring: one } }, async (req) => {
+    const { row, on } = manager.config(req.params.id)
+    await manager.configs.undo(row, req.query.file, on)
+    return { ok: true }
+  })
+
   // Backups
 
   type ByBackup = { Params: { id: string; backup: string } }

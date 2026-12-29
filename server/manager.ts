@@ -7,6 +7,7 @@ import path from 'node:path'
 import type { Readable } from 'node:stream'
 import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
+import { Configs } from './configs.ts'
 import type { Db, ServerRow } from './db.ts'
 import { download } from './download.ts'
 import { messageOf, UserError } from './errors.ts'
@@ -14,6 +15,7 @@ import { checkRoot, freeFolder, lanAddresses, portFree, readPort, setProperty, w
 import { runInstaller } from './installer.ts'
 import { JavaStore } from './java.ts'
 import { Mods } from './mods.ts'
+import type { Change } from './formats.ts'
 import { Runner, type RunnerOptions } from './runner.ts'
 import { compareVersions, Sources, type Urls } from './sources.ts'
 import { packTarget } from './packs.ts'
@@ -53,6 +55,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private closing = false
   readonly backups: Backups
   readonly uploads: Uploads
+  readonly configs: Configs
   private clock: NodeJS.Timeout
   private stopInstallers = new AbortController()
 
@@ -73,6 +76,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     }
     this.backups = new Backups(db, dataDir)
     this.uploads = new Uploads(dataDir)
+    this.configs = new Configs(db, dataDir)
     void this.uploads.tidy(db.servers().map((r) => (JSON.parse(db.get(`pack:${r.id}`) ?? 'null') as { file: string } | null)?.file ?? ''))
     void this.backups.tidy(db.servers()).catch(() => {})
     this.clock = setInterval(() => this.tick(), 60_000)
@@ -436,6 +440,24 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     this.db.set(`since:${id}`, new Date().toISOString())
   }
 
+  // Settings files
+
+  /** Settings can be read and changed at any time, but not while a restore moves the files */
+  config(id: string): { row: ServerRow; on: boolean } {
+    const entry = this.entry(id)
+    if (entry.row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
+    if (entry.job && !entry.runner.alive) throw new UserError(`Wait a moment. ${entry.job.text}.`, 409)
+    return { row: entry.row, on: entry.runner.alive || entry.preparing }
+  }
+
+  async saveConfig(id: string, file: string, hash: string, change: { changes: Change[] } | { text: string }): Promise<{ waits: boolean }> {
+    const { row, on } = this.config(id)
+    const { commands, waits } = await this.configs.save(row, file, hash, change, on)
+    const { runner } = this.entry(id)
+    if (runner.status === 'running') for (const c of commands) runner.send(c)
+    return { waits: waits || (commands.length > 0 && runner.status !== 'running') }
+  }
+
   private nextPort() {
     const taken = new Set(this.shown().map((e) => e.row.port))
     let port = FIRST_PORT
@@ -576,6 +598,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     this.changed(entry)
     try {
       if (!existsSync(path.join(row.folder, row.jar))) throw new UserError(`The server file is missing from ${row.folder}.`)
+      // Written here, after the last run and before the next, because a server writes some files again when it stops
+      for (const line of await this.configs.flush(row)) runner.say(line)
       const port = await readPort(row.folder)
       if (port && port !== row.port) {
         row.port = port

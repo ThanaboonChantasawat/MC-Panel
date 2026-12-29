@@ -124,6 +124,44 @@ export interface WorldUpload {
   replaces: boolean
 }
 
+export interface ConfigEntry {
+  id: string
+  section: string
+  key: string
+  label: string | null
+  help: string | null
+  kind: 'switch' | 'number' | 'text' | 'choice'
+  /** Empty for secrets, which are never sent to the browser */
+  value: string | number | boolean
+  secret: boolean
+  min?: number
+  max?: number
+  options?: string[]
+}
+export type ConfigWhen = 'now' | 'maybe' | 'restart'
+export interface ConfigItem {
+  file: string
+  format: string
+  /** Changes are waiting for the server to stop */
+  held: boolean
+  when: ConfigWhen
+}
+export interface ConfigFile extends ConfigItem {
+  text: string
+  /** Of the file on disk, to notice when something else changed it */
+  hash: string
+  entries: (ConfigEntry & { when: ConfigWhen })[] | null
+  problem: string | null
+  undo: boolean
+}
+export interface ConfigHit {
+  file: string
+  id: string | null
+  name: string
+  section: string
+  value: string
+}
+
 export interface FolderList {
   folder: string
   parent: string | null
