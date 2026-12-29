@@ -1,4 +1,4 @@
-import type { Backups, Machine, ModAdded, ModInfo, NewServer, ServerInfo, ServerType, Session, TrashInfo } from '../../shared/types.ts'
+import type { Backups, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -46,6 +46,7 @@ export const api = {
   logout: () => call('POST', '/api/logout'),
   machine: () => call<Machine>('GET', '/api/machine'),
   versions: (type: ServerType) => call<string[]>('GET', `/api/versions/${type}`),
+  sendPack: (file: File, onPercent: (percent: number) => void) => sendFile<PackUpload>(`/api/uploads/${encodeURIComponent(file.name)}`, file, onPercent),
   create: (b: NewServer) => call<ServerInfo>('POST', '/api/servers', b),
   update: (id: string, b: { name?: string; minRam?: number; maxRam?: number }) => call<ServerInfo>('PATCH', `/api/servers/${id}`, b),
   remove: (id: string) => call('DELETE', `/api/servers/${id}`),

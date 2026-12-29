@@ -10,6 +10,7 @@ export interface Urls {
   /** Lists which Forge build to use for each Minecraft version */
   forge: string
   forgeMaven: string
+  neoforge: string
   adoptium: string
 }
 export const REAL_URLS: Urls = {
@@ -18,6 +19,7 @@ export const REAL_URLS: Urls = {
   fabric: 'https://meta.fabricmc.net',
   forge: 'https://files.minecraftforge.net',
   forgeMaven: 'https://maven.minecraftforge.net',
+  neoforge: 'https://maven.neoforged.net/releases',
   adoptium: 'https://api.adoptium.net',
 }
 
@@ -25,6 +27,8 @@ export interface Resolved extends FileSource {
   /** What Java is given to start: a .jar, or a file of start options made by an installer */
   jar: string
   java: number
+  /** The loader build, for the types that have one */
+  build?: string
   /** Set when the download is an installer that has to be run first */
   installer?: string
 }
@@ -53,6 +57,15 @@ export function compareVersions(a: string, b: string): number {
     if (d) return d
   }
   return 0
+}
+
+/** 21.1.200 is for Minecraft 1.21.1. From 26.1 there are four numbers and the first three are the game's */
+export function gameOfNeoForge(build: string): string | null {
+  const n = /^(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?(-beta)?$/.exec(build)
+  if (!n) return null
+  const [, a, b, c, d] = n
+  if (d !== undefined) return c === '0' ? `${a}.${b}` : `${a}.${b}.${c}`
+  return Number(a) < 20 || Number(a) > 25 ? null : b === '0' ? `1.${a}` : `1.${a}.${b}`
 }
 
 /** Used only if Mojang's own file does not say */
@@ -89,6 +102,19 @@ export class Sources {
     })
   }
 
+  /** The newest finished NeoForge build for each Minecraft version. The first ones, for 1.20.1, are kept elsewhere and are left out */
+  private neoBuilds() {
+    return this.cached('neoforge', async () => {
+      const xml = await getText(`${this.urls.neoforge}/net/neoforged/neoforge/maven-metadata.xml`)
+      const best: Record<string, string> = {}
+      for (const [, build] of xml.matchAll(/<version>(\d+(?:\.\d+){2,3})<\/version>/g)) {
+        const game = gameOfNeoForge(build!)
+        if (game && (!best[game] || compareVersions(build!, best[game]) > 0)) best[game] = build!
+      }
+      return best
+    })
+  }
+
   /** Released versions the panel can install, newest first */
   versions(type: ServerType): Promise<string[]> {
     return this.cached(`versions-${type}`, async () => {
@@ -103,6 +129,7 @@ export class Sources {
         ids = f.filter((v) => v.stable).map((v) => v.version)
       }
       if (type === 'forge') ids = Object.keys(await this.forgeBuilds()).map((k) => k.replace(/-(recommended|latest)$/, ''))
+      if (type === 'neoforge') ids = Object.keys(await this.neoBuilds())
       return [...new Set(ids)]
         .filter((v) => RELEASE.test(v) && released.has(v) && compareVersions(v, OLDEST) >= 0)
         .sort((a, b) => compareVersions(b, a))
@@ -115,8 +142,11 @@ export class Sources {
     return getJson<VersionFile>(entry.url)
   }
 
-  async resolve(type: ServerType, version: string): Promise<Resolved> {
-    if (!(await this.versions(type)).includes(version)) throw new UserError(`Minecraft ${version} is not available for this type.`)
+  /** asked: the exact loader build, when a Server Pack was made with one */
+  async resolve(type: ServerType, version: string, asked?: string | null): Promise<Resolved> {
+    if (asked && !/^\d+(\.\d+)+(-beta(\.\d+)?)?$/.test(asked)) throw new UserError('That loader version cannot be used.')
+    if (asked && RELEASE.test(version) && compareVersions(version, OLDEST) < 0) throw new UserError(`Minecraft ${version} is too old for the panel. It supports ${OLDEST} and later.`)
+    if (!asked && !(await this.versions(type)).includes(version)) throw new UserError(`Minecraft ${version} is not available for this type.`)
     const file = await this.mojangFile(version)
     const java = file.javaVersion?.majorVersion ?? guessJava(version)
 
@@ -137,7 +167,7 @@ export class Sources {
 
     if (type === 'forge') {
       const builds = await this.forgeBuilds()
-      const build = builds[`${version}-recommended`] ?? builds[`${version}-latest`]
+      const build = asked ?? builds[`${version}-recommended`] ?? builds[`${version}-latest`]
       if (!build) throw new UserError(`Forge is not ready for ${version} yet. Pick an older version.`)
       const id = `${version}-${build}`
       const folder = `net/minecraftforge/forge/${id}`
@@ -145,17 +175,28 @@ export class Sources {
       const url = `${this.urls.forgeMaven}/${folder}/${installer}`
       const sha1 = await getText(`${url}.sha1`)
       const options = process.platform === 'win32' ? 'win_args.txt' : 'unix_args.txt'
-      return { url, hash: { algo: 'sha1', value: sha1 }, installer, jar: `libraries/${folder}/${options}`, java }
+      return { url, hash: { algo: 'sha1', value: sha1 }, installer, jar: `libraries/${folder}/${options}`, java, build }
+    }
+
+    if (type === 'neoforge') {
+      const build = asked ?? (await this.neoBuilds())[version]
+      if (!build || gameOfNeoForge(build) !== version) throw new UserError(`NeoForge is not ready for ${version} yet. Pick an older version.`)
+      const folder = `net/neoforged/neoforge/${build}`
+      const installer = `neoforge-${build}-installer.jar`
+      const url = `${this.urls.neoforge}/${folder}/${installer}`
+      const sha256 = await getText(`${url}.sha256`)
+      const options = process.platform === 'win32' ? 'win_args.txt' : 'unix_args.txt'
+      return { url, hash: { algo: 'sha256', value: sha256 }, installer, jar: `libraries/${folder}/${options}`, java, build }
     }
 
     const [loaders, installers] = await Promise.all([
       getJson<{ loader: { version: string; stable: boolean } }[]>(`${this.urls.fabric}/v2/versions/loader/${version}`),
       getJson<{ version: string; stable: boolean }[]>(`${this.urls.fabric}/v2/versions/installer`),
     ])
-    const loader = (loaders.find((l) => l.loader.stable) ?? loaders[0])?.loader.version
+    const loader = asked ?? (loaders.find((l) => l.loader.stable) ?? loaders[0])?.loader.version
     const installer = (installers.find((i) => i.stable) ?? installers[0])?.version
     if (!loader || !installer) throw new UserError(`Fabric is not ready for ${version} yet. Pick an older version.`)
     // Fabric publishes no hash for this file, because it is built on request
-    return { url: `${this.urls.fabric}/v2/versions/loader/${version}/${loader}/${installer}/server/jar`, jar: 'fabric-server-launch.jar', java }
+    return { url: `${this.urls.fabric}/v2/versions/loader/${version}/${loader}/${installer}/server/jar`, jar: 'fabric-server-launch.jar', java, build: loader }
   }
 }

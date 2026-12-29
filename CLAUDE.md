@@ -69,11 +69,12 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 
 ### Phase 2: Drag and drop, and backups
 
-- [ ] Drag a Server Pack (.zip) from the PC onto the page and unpack it as a new server
+- [x] Drag a Server Pack (.zip) from the PC onto the page and unpack it as a new server (`server/packs.ts`). Tried with a pack made
+  from real mods, not yet with one downloaded from CurseForge
 - [x] Drag .jar files onto the page to install mods/plugins; enable/disable each one (`server/mods.ts`)
 - [ ] Datapacks: drag a .zip, turn on/off, change the order (see below). Modrinth search comes in Phase 3
 - [x] Forge (the panel runs the installer)
-- [ ] NeoForge, the same way as Forge (`server/installer.ts`)
+- [x] NeoForge, the same way as Forge (`server/installer.ts`)
 - [x] World backups: manual, scheduled, keep the latest N
 - [x] Automatic backup of world + mods + config before any mod, plugin or version change, with one-click undo
 - [x] "Save this point": a named backup made from the phone while playing

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { createWriteStream, existsSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { Transform, type Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
+import type { Readable } from 'node:stream'
 import { MAX_MOD_BYTES, type ModAdded, type ModInfo, type ServerType } from '../shared/types.ts'
 import { UserError } from './errors.ts'
+import { compareVersions } from './sources.ts'
+import { saveUpload } from './uploads.ts'
 import { readZipTexts } from './zip.ts'
 
 const OFF = '.disabled'
@@ -14,11 +15,18 @@ type Kind = 'forge' | 'neoforge' | 'fabric' | 'quilt' | 'plugin'
 const KIND_NAMES: Record<Kind, string> = { forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric', quilt: 'Quilt', plugin: 'Paper' }
 
 /** Where each server type looks for add-ons, and which kind it can load */
-const PLACES: Record<ServerType, { folder: 'mods' | 'plugins'; kind: Kind } | null> = {
-  vanilla: null,
-  paper: { folder: 'plugins', kind: 'plugin' },
-  fabric: { folder: 'mods', kind: 'fabric' },
-  forge: { folder: 'mods', kind: 'forge' },
+interface Place {
+  folder: 'mods' | 'plugins'
+  kind: Kind
+  /** Other kinds that load here too */
+  also?: Kind
+}
+function placeFor(type: ServerType, version: string): Place | null {
+  if (type === 'vanilla') return null
+  if (type === 'paper') return { folder: 'plugins', kind: 'plugin' }
+  // NeoForge only got a file of its own with 1.20.5. Mods before that look the same as Forge mods
+  if (type === 'neoforge') return { folder: 'mods', kind: 'neoforge', ...(compareVersions(version, '1.20.5') < 0 && { also: 'forge' }) }
+  return { folder: 'mods', kind: type }
 }
 
 export interface JarFacts {
@@ -97,7 +105,7 @@ function checkName(name: string) {
 
 /** The mods or plugins of one server. Turning one off adds .disabled to its name, so the game skips it */
 export class Mods {
-  readonly place: { folder: 'mods' | 'plugins'; kind: Kind }
+  readonly place: Place
   private dir: string
   /** Throws when files may not be changed now, because a running server has them open */
   private guard: () => void
@@ -105,9 +113,9 @@ export class Mods {
   private before: () => Promise<void>
   private cache = new Map<string, { stamp: string; facts: JarFacts }>()
 
-  constructor(type: ServerType, folder: string, guard: () => void, before: () => Promise<void> = async () => {}) {
-    const place = PLACES[type]
-    if (!place) throw new UserError('A Vanilla server cannot load mods. Make a Forge or Fabric server instead.', 409)
+  constructor(type: ServerType, version: string, folder: string, guard: () => void, before: () => Promise<void> = async () => {}) {
+    const place = placeFor(type, version)
+    if (!place) throw new UserError('A Vanilla server cannot load mods. Make a Forge, NeoForge or Fabric server instead.', 409)
     this.place = place
     this.dir = path.join(folder, place.folder)
     this.guard = guard
@@ -126,6 +134,10 @@ export class Mods {
     return { facts, size: s.size }
   }
 
+  private wrong({ kinds }: JarFacts) {
+    return kinds.length > 0 && !kinds.some((k) => k === this.place.kind || k === this.place.also)
+  }
+
   private async files(): Promise<string[]> {
     const all = await readdir(this.dir, { withFileTypes: true }).catch(() => [])
     return all.filter((f) => f.isFile() && /\.jar(\.disabled)?$/i.test(f.name)).map((f) => f.name)
@@ -135,7 +147,7 @@ export class Mods {
     const list = await Promise.all(
       (await this.files()).map(async (file) => {
         const { facts, size } = await this.facts(file)
-        const wrong = facts.kinds.length > 0 && !facts.kinds.includes(this.place.kind)
+        const wrong = this.wrong(facts)
         return {
           file, name: titleOf(facts, file), version: facts.version, on: isOn(file), size, ids: facts.ids,
           clientOnly: facts.clientOnly, madeFor: wrong ? facts.kinds.map((k) => KIND_NAMES[k]).join(' or ') : null,
@@ -176,18 +188,11 @@ export class Mods {
     const temp = path.join(this.dir, part)
     try {
       await mkdir(this.dir, { recursive: true })
-      let size = 0
-      const count = new Transform({
-        transform(chunk: Buffer, _enc, next) {
-          size += chunk.length
-          next(size > limit ? new UserError(`This file is larger than ${Math.round(limit / 1024 ** 2)} MB, so it was not added.`, 413) : null, chunk)
-        },
-      })
-      await pipeline(body, count, createWriteStream(temp))
+      await saveUpload(body, temp, limit)
       const facts = await inspectJar(temp).catch(() => {
         throw new UserError(`${name} is damaged or is not a real .jar. Download it again.`)
       })
-      if (facts.kinds.length && !facts.kinds.includes(this.place.kind)) {
+      if (this.wrong(facts)) {
         const made = facts.kinds.map((k) => KIND_NAMES[k]).join(' or ')
         throw new UserError(`${titleOf(facts, name)} is made for ${made}, not ${KIND_NAMES[this.place.kind]}. Look for a ${KIND_NAMES[this.place.kind]} version.`)
       }
@@ -197,8 +202,6 @@ export class Mods {
       return { name: titleOf(facts, name), turnedOff, unknown: facts.kinds.length === 0, clientOnly: facts.clientOnly }
     } catch (e) {
       await rm(temp, { force: true })
-      if ((e as NodeJS.ErrnoException).code === 'ENOSPC') throw new UserError('The disk is full. Free up some space and try again.', 507)
-      if ((e as NodeJS.ErrnoException).code === 'ERR_STREAM_PREMATURE_CLOSE') throw new UserError('The upload was cut off. Try again.')
       throw e
     }
   }

@@ -7,7 +7,7 @@ import { useConsole } from './live.ts'
 import { ModsTab } from './ModsTab.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
 
-export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', forge: 'Forge' }
+export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' }
 
 function lastPlayed(when: string | null) {
   if (!when) return 'Not played yet.'

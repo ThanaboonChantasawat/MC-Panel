@@ -4,7 +4,7 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import { MAX_MOD_BYTES, SERVER_TYPES, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
+import { MAX_MOD_BYTES, MAX_PACK_BYTES, SERVER_TYPES, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
 import { Auth, COOKIE, isLocal, SESSION_DAYS } from './auth.ts'
 import { Db } from './db.ts'
 import { UserError } from './errors.ts'
@@ -23,6 +23,10 @@ const text = (minLength: number, maxLength: number) => ({ type: 'string', minLen
 const body = (properties: Record<string, object>, required = Object.keys(properties)) => ({
   body: { type: 'object', properties, required, additionalProperties: false },
 })
+function fileBody(req: FastifyRequest): Readable {
+  if (req.headers['content-type'] !== 'application/octet-stream') throw new UserError('Send the file itself.', 415)
+  return req.body as Readable
+}
 const OPEN = new Set(['/api/session', '/api/setup', '/api/login'])
 
 export async function buildApp(options: AppOptions) {
@@ -103,12 +107,21 @@ export async function buildApp(options: AppOptions) {
     '/api/servers',
     {
       schema: body(
-        { name: text(1, 60), type: { enum: SERVER_TYPES }, version: text(1, 20), seed: text(0, 100), eula: { type: 'boolean' } },
+        { name: text(1, 60), type: { enum: SERVER_TYPES }, version: text(1, 20), seed: text(0, 100), eula: { type: 'boolean' }, upload: text(1, 40), build: text(1, 30) },
         ['name', 'type', 'version', 'eula'],
       ),
     },
     async (req) => manager.create(req.body),
   )
+
+  app.put<{ Params: { name: string } }>('/api/uploads/:name', { bodyLimit: MAX_PACK_BYTES }, async (req) => {
+    try {
+      return await manager.uploads.addPack(req.params.name, fileBody(req))
+    } catch (e) {
+      req.raw.resume()
+      throw e
+    }
+  })
 
   type ById = { Params: { id: string } }
   const gb = { type: 'integer', minimum: 1, maximum: 1024 }
@@ -157,9 +170,8 @@ export async function buildApp(options: AppOptions) {
 
   type ByFile = { Params: { id: string; file: string } }
   app.put<ByFile>('/api/servers/:id/mods/:file', { bodyLimit: MAX_MOD_BYTES }, async (req) => {
-    if (req.headers['content-type'] !== 'application/octet-stream') throw new UserError('Send the file itself.', 415)
     try {
-      return await manager.mods(req.params.id).add(req.params.file, req.body as Readable)
+      return await manager.mods(req.params.id).add(req.params.file, fileBody(req))
     } catch (e) {
       // Take in the rest of the file, or the browser reports a broken connection instead of the reason
       req.raw.resume()

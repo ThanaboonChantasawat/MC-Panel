@@ -1,4 +1,4 @@
-export const SERVER_TYPES = ['vanilla', 'paper', 'fabric', 'forge'] as const
+export const SERVER_TYPES = ['vanilla', 'paper', 'fabric', 'forge', 'neoforge'] as const
 export type ServerType = (typeof SERVER_TYPES)[number]
 
 export type Status = 'installing' | 'failed' | 'stopped' | 'starting' | 'running' | 'stopping'
@@ -89,7 +89,27 @@ export interface NewServer {
   version: string
   seed?: string
   eula: boolean
+  /** A Server Pack that was sent before */
+  upload?: string
+  /** The exact loader build that pack was made with */
+  build?: string
 }
+
+export interface PackFacts {
+  /** The folder inside the zip that is the server */
+  root: string
+  mods: number
+  /** Null when the pack does not say, so the owner has to pick */
+  type: ServerType | null
+  version: string | null
+  build: string | null
+  world: boolean
+}
+export interface PackUpload extends PackFacts {
+  id: string
+  name: string
+}
+export const MAX_PACK_BYTES = 8 * 1024 ** 3
 
 export const MAX_MOD_BYTES = 512 * 1024 * 1024
 

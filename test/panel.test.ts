@@ -6,15 +6,16 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, LogLine, ModInfo, ServerInfo, TrashInfo } from '../shared/types.ts'
+import type { Backups, LogLine, ModInfo, PackUpload, ServerInfo, TrashInfo } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
+import { inspectPack, packTarget } from '../server/packs.ts'
 import { listZip, safeTarget } from '../server/zip.ts'
 import { UserError } from '../server/errors.ts'
 import { encodeProperty, folderName } from '../server/files.ts'
 import { Mods } from '../server/mods.ts'
 import { explainMods, messageOfLine, Runner } from '../server/runner.ts'
-import { compareVersions, guessJava } from '../server/sources.ts'
+import { compareVersions, gameOfNeoForge, guessJava } from '../server/sources.ts'
 import { canRun, fakeJar, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
 
 type Panel = Awaited<ReturnType<typeof buildApp>>
@@ -51,7 +52,7 @@ class Client {
 }
 
 async function open(dataDir: string, web?: FakeWeb, stuckAfterMs?: number) {
-  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, adoptium: web.url }
+  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, adoptium: web.url }
   const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs } })
   await panel.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (panel.app.server.address() as net.AddressInfo).port
@@ -91,9 +92,9 @@ describe('mods', { skip: !canRun && 'needs a JDK' }, () => {
   const forgeMod = (id: string, name: string, version: string) =>
     fakeJar({ 'META-INF/mods.toml': `modLoader="javafml" #mandatory\n[[mods]] #mandatory\nmodId="${id}" #id\nversion='${version}'\ndisplayName = "${name}"\n[[dependencies.${id}]]\n  modId="forge"\n` })
   let running = false
-  const setUp = (type: 'forge' | 'fabric' | 'paper' = 'forge') => {
+  const setUp = (type: 'forge' | 'neoforge' | 'fabric' | 'paper' = 'forge') => {
     const folder = tempDir('mods')
-    const mods = new Mods(type, folder, () => {
+    const mods = new Mods(type, '1.21.1', folder, () => {
       if (running) throw new Error('is on')
     })
     return { mods, dir: path.join(folder, mods.place.folder), put: (name: string, b: Buffer, limit?: number) => mods.add(name, Readable.from([b]), limit) }
@@ -210,6 +211,46 @@ test('zip entries that would leave the folder are refused', () => {
   assert.ok(safeTarget('x', 'world/ไทย (1).dat').endsWith('ไทย (1).dat'))
 })
 
+describe('Server Packs', () => {
+  const look = (files: Record<string, string>) => ({
+    names: Object.keys(files),
+    read: async (wanted: string[]) => new Map(Object.entries(files).filter(([k]) => wanted.includes(k))),
+  })
+  const found = async (files: Record<string, string>) => {
+    const { type, version, build, root, mods } = await inspectPack(look(files))
+    return [root, type, version, build, mods]
+  }
+
+  test('NeoForge numbers say which Minecraft they are for', () => {
+    assert.deepEqual(['21.1.200', '21.0.10', '20.4.253', '26.2.0.95', '26.1.2.130', '26.4.1.7-beta', '47.1.106', 'x'].map(gameOfNeoForge), ['1.21.1', '1.21', '1.20.4', '26.2', '26.1.2', '26.4.1', null, null])
+  })
+
+  test('the type, version and exact build are found the ways packs write them', async () => {
+    const mods = { 'mods/a.jar': '', 'mods/b.jar': '' }
+    assert.deepEqual(await found({ ...mods, 'variables.txt': 'MINECRAFT_VERSION=1.20.1\nMODLOADER=Forge\nMODLOADER_VERSION=47.2.0\nJAVA=java' }), ['', 'forge', '1.20.1', '47.2.0', 2])
+    assert.deepEqual(await found({ ...mods, 'variables.txt': 'MINECRAFT_VERSION=1.21.1\nMODLOADER=NeoForge\nMODLOADER_VERSION=21.1.95' }), ['', 'neoforge', '1.21.1', '21.1.95', 2])
+    assert.deepEqual(await found({ 'My Pack/mods/a.jar': '', 'My Pack/forge-1.20.1-47.4.0-installer.jar': '' }), ['My Pack/', 'forge', '1.20.1', '47.4.0', 1])
+    assert.deepEqual(await found({ ...mods, 'libraries/net/neoforged/neoforge/21.1.200/win_args.txt': '' }), ['', 'neoforge', '1.21.1', '21.1.200', 2])
+    assert.deepEqual(await found({ ...mods, 'startserver.bat': '@echo off\r\nset NEOFORGE_VERSION=21.1.172\r\nset INSTALLER="%~dp0neoforge-%NEOFORGE_VERSION%-installer.jar"' }), ['', 'neoforge', '1.21.1', '21.1.172', 2])
+    assert.deepEqual(await found({ ...mods, 'run.sh': 'java @user_jvm_args.txt @libraries/net/minecraftforge/forge/1.20.1-47.3.0/unix_args.txt "$@"' }), ['', 'forge', '1.20.1', '47.3.0', 2])
+    assert.deepEqual(await found({ ...mods, 'server-setup-config.yaml': 'install:\n  mcVersion: 1.20.1\n  loaderVersion: 47.2.0\n  installerUrl: "https://files.minecraftforge.net/maven/"' }), ['', 'forge', '1.20.1', '47.2.0', 2])
+    assert.deepEqual(await found({ ...mods, 'manifest.json': '{"minecraft":{"version":"1.20.1","modLoaders":[{"id":"fabric-0.15.0","primary":true}]}}' }), ['', 'fabric', '1.20.1', '0.15.0', 2])
+    assert.deepEqual(await found({ ...mods, 'readme.txt': 'hello' }), ['', null, null, null, 2])
+  })
+
+  test('other zips are turned down with what to do instead', async () => {
+    await assert.rejects(found({ 'manifest.json': '{}', 'overrides/mods/a.jar': '' }), /pack for players.*Server Pack/)
+    await assert.rejects(found({ 'World/level.dat': '', 'World/region/r.0.0.mca': '' }), /This is a world/)
+    await assert.rejects(found({ 'photo.png': '' }), /does not look like/)
+  })
+
+  test('only the pack’s own files are taken, never its scripts, its EULA or its loader', () => {
+    const take = (n: string) => packTarget('Pack/', n)
+    for (const n of ['Pack/run.bat', 'Pack/start.sh', 'Pack/eula.txt', 'Pack/libraries/a.jar', 'Pack/forge.jar', 'Pack/config/evil.exe', 'other/mods/a.jar', 'Pack/']) assert.equal(take(n), null, n)
+    for (const n of ['mods/a.jar', 'config/a.toml', 'server.properties', 'world/level.dat', 'kubejs/server_scripts/a.js']) assert.equal(take(`Pack/${n}`), n)
+  })
+})
+
 describe('login', () => {
   let p: Awaited<ReturnType<typeof open>>
   const folder = path.join(tempDir('root'), 'servers')
@@ -281,6 +322,7 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
   const act = (id: string, action: string) => p.client.call('POST', `/api/servers/${id}/${action}`)
   const say = (id: string, command: string) => p.client.call('POST', `/api/servers/${id}/command`, { command })
   const lines = (id: string) => p.panel.manager.runner(id).lines.map((l) => l.text)
+  const read = (f: string) => readFileSync(f, 'utf8')
   const small = (id: string) => p.client.call('PATCH', `/api/servers/${id}`, { minRam: 1, maxRam: 1 })
 
   before(async () => {
@@ -295,7 +337,8 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
 
   test('only released and safe versions are offered, newest first', async () => {
     const get = async (t: string) => (await p.client.call('GET', `/api/versions/${t}`)).body
-    assert.deepEqual(await get('vanilla'), ['26.4.1', '26.2', '1.21.11', '1.21.1', '1.18.2'])
+    assert.deepEqual(await get('vanilla'), ['26.4.1', '26.2', '1.21.11', '1.21.1', '1.20.1', '1.18.2'])
+    assert.deepEqual(await get('neoforge'), ['26.2', '1.21.1'])
     assert.deepEqual(await get('paper'), ['26.2', '1.21.11', '1.21.1'])
     assert.deepEqual(await get('fabric'), ['26.4.1', '1.21.1'])
     assert.deepEqual(await get('forge'), ['1.21.11', '1.21.1', '1.18.2'])
@@ -389,6 +432,33 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.equal((await p.client.waitFor(s.id, 'stopped')).problem, null)
   })
 
+  test('a Server Pack becomes a server with the exact loader it was made for', async () => {
+    const pack = fakeJar({
+      'Pack/mods/a.jar': 'a', 'Pack/config/a.toml': 'x = 1', 'Pack/eula.txt': 'eula=false', 'Pack/run.bat': 'echo bad',
+      'Pack/server.properties': '# mine\nserver-port=25565\nmotd=Pack night\ndifficulty=hard\n', 'Pack/variables.txt': 'MINECRAFT_VERSION=1.21.1\nMODLOADER=NeoForge\nMODLOADER_VERSION=21.1.95\n',
+    })
+    const send = async (name: string, b: Buffer) =>
+      fetch(`${p.client.base}/api/uploads/${encodeURIComponent(name)}`, { method: 'PUT', body: new Uint8Array(b), headers: { 'Content-Type': 'application/octet-stream', cookie: p.client.cookie } })
+    assert.equal((await send('broken.zip', Buffer.from('nope'))).status, 400)
+    const up = (await (await send('Cool_Pack Server Pack 1.2.zip', pack)).json()) as PackUpload
+    assert.deepEqual([up.name, up.type, up.version, up.build, up.mods], ['Cool Pack 1.2', 'neoforge', '1.21.1', '21.1.95', 1])
+    const s = await make({ name: up.name, type: up.type, version: up.version, build: up.build, upload: up.id })
+    assert.equal((await p.client.waitFor(s.id, 'stopped')).problem, null)
+    assert.ok(existsSync(path.join(s.folder, 'libraries/net/neoforged/neoforge/21.1.95')))
+    assert.ok(existsSync(path.join(s.folder, 'libraries/tried')), 'the installer was run again after broken downloads')
+    assert.equal(read(path.join(s.folder, 'mods', 'a.jar')), 'a')
+    assert.equal(read(path.join(s.folder, 'eula.txt')), 'eula=true\n')
+    assert.ok(!existsSync(path.join(s.folder, 'run.bat')))
+    const props = read(path.join(s.folder, 'server.properties'))
+    assert.match(props, new RegExp(`# mine\\nserver-port=${s.port}\\nmotd=Pack night\\ndifficulty=hard`))
+    assert.deepEqual(readdirSync(path.join(dataDir, 'uploads')), [], 'the sent file is cleaned up')
+    await small(s.id)
+    await act(s.id, 'start')
+    await p.client.waitFor(s.id, 'running')
+    await act(s.id, 'stop')
+    await p.client.waitFor(s.id, 'stopped')
+  })
+
   test('a failed Forge install says why', async () => {
     const s = await make({ name: 'Broken Forge', type: 'forge', version: '1.18.2' })
     assert.match((await p.client.waitFor(s.id, 'failed')).problem!, /code 1\).*UnknownHostException/)
@@ -458,7 +528,6 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
 
   const backups = async (id: string) => (await p.client.call('GET', `/api/servers/${id}/backups`)).body as Backups
   const world = (s: ServerInfo, ...f: string[]) => path.join(s.folder, 'world', ...f)
-  const read = (f: string) => readFileSync(f, 'utf8')
 
   test('a backup of a running server is taken after a full save, and saving is turned on again', async () => {
     await act(paper.id, 'start')

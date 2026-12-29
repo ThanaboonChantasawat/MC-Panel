@@ -79,7 +79,7 @@ export async function fakeWeb(): Promise<FakeWeb> {
   let url = ''
   const json: Record<string, () => unknown> = {
     '/mc/game/version_manifest_v2.json': () => ({
-      versions: ['26.4.1', '26.2', '1.21.11', '1.21.1', '1.18.2', '1.18.1', '1.12.2']
+      versions: ['26.4.1', '26.2', '1.21.11', '1.21.1', '1.20.1', '1.18.2', '1.18.1', '1.12.2']
         .map((id) => ({ id, type: 'release', url: `${url}/v/${id}.json` }))
         .concat([{ id: '26.5-snapshot-1', type: 'snapshot', url: '' }]),
     }),
@@ -103,7 +103,13 @@ export async function fakeWeb(): Promise<FakeWeb> {
     '/vanilla.jar': jar, '/paper.jar': jar, '/java-package': java,
     '/v2/versions/loader/1.21.1/0.19.5/2.0.1/server/jar': jar,
   }
-  for (const id of ['1.21.1-52.1.0', '1.18.2-40.3.0', '1.21.11-61.2.6']) {
+  for (const v of ['21.1.200', '21.1.95']) {
+    const f = `/net/neoforged/neoforge/${v}/neoforge-${v}-installer.jar`
+    files[f] = installer
+    files[`${f}.sha256`] = Buffer.from(hash('sha256', installer))
+  }
+  files['/net/neoforged/neoforge/maven-metadata.xml'] = Buffer.from(['20.2.3-beta', '21.1.9', '21.1.200', '21.1.95', '26.2.0.4', '26.2.0.11-beta'].map((v) => `<version>${v}</version>`).join('\n'))
+  for (const id of ['1.20.1-47.2.0', '1.21.1-52.1.0', '1.18.2-40.3.0', '1.21.11-61.2.6']) {
     files[forge(id)] = installer
     files[`${forge(id)}.sha1`] = Buffer.from(hash('sha1', installer))
   }

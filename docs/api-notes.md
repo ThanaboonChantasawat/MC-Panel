@@ -59,6 +59,8 @@ Do not touch the system-wide Java or PATH.
 - Versions: `https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml`
 - Installer: `https://maven.neoforged.net/releases/net/neoforged/neoforge/{v}/neoforge-{v}-installer.jar`, with a `.sha256` beside it
 - Install: `java -jar neoforge-{v}-installer.jar --installServer`, run inside the server folder
+- Checked on 29 December 2026: from 26.1 builds have four numbers, such as `26.1.2.130` for Minecraft 26.1.2 and `26.2.0.95` for 26.2.
+  Some Minecraft versions only have `-beta` builds, and those are not offered
 - 21.1.x is for Minecraft 1.21.1. Minecraft 1.20.1 used the older `net/neoforged/forge` path
 - Start with `@user_jvm_args.txt @libraries/net/neoforged/neoforge/{v}/win_args.txt nogui`
 - Docs: https://docs.neoforged.net/user/docs/server
@@ -73,6 +75,7 @@ Do not touch the system-wide Java or PATH.
   From 1.21.1 that file points to a `-shim.jar`; older ones list every library
 - Forge's site sits behind Cloudflare. From Thailand its IPv4 route was seen crawling at about 10 KB/s while IPv6 was fast, so the panel
   tries IPv6 first (`server/download.ts`)
+- Single downloads from Forge's site were seen arriving damaged. The installer then stops, but keeps the good files, so it is run again
 - Some very old versions repeat the Minecraft version at the end of the file name
 
 ## Arclight (experimental)

@@ -15,7 +15,9 @@ import { JavaStore } from './java.ts'
 import { Mods } from './mods.ts'
 import { Runner, type RunnerOptions } from './runner.ts'
 import { Sources, type Urls } from './sources.ts'
-import { filesUnder } from './zip.ts'
+import { packTarget } from './packs.ts'
+import { Uploads } from './uploads.ts'
+import { filesUnder, unzip } from './zip.ts'
 
 const GB = 1024 ** 3
 const FIRST_PORT = 25565
@@ -45,6 +47,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private entries = new Map<string, Entry>()
   private closing = false
   readonly backups: Backups
+  readonly uploads: Uploads
   private clock: NodeJS.Timeout
   private stopInstallers = new AbortController()
 
@@ -64,6 +67,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       this.track(row)
     }
     this.backups = new Backups(db, dataDir)
+    this.uploads = new Uploads(dataDir)
+    void this.uploads.tidy(db.servers().map((r) => (JSON.parse(db.get(`pack:${r.id}`) ?? 'null') as { file: string } | null)?.file ?? ''))
     void this.backups.tidy(db.servers()).catch(() => {})
     this.clock = setInterval(() => this.tick(), 60_000)
     this.clock.unref()
@@ -155,7 +160,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   mods(id: string): Mods {
     const entry = this.entry(id)
-    entry.mods ??= new Mods(entry.row.type, entry.row.folder, () => this.mustBeOff(entry), () => this.safety(entry, `Before changing ${entry.row.type === 'paper' ? 'plugins' : 'mods'}`))
+    entry.mods ??= new Mods(entry.row.type, entry.row.version, entry.row.folder, () => this.mustBeOff(entry), () => this.safety(entry, `Before changing ${entry.row.type === 'paper' ? 'plugins' : 'mods'}`))
     return entry.mods
   }
 
@@ -358,17 +363,24 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     const name = input.name.trim()
     if (!name) throw new UserError('Give the server a name.')
     if (!input.eula) throw new UserError('The Minecraft EULA must be accepted first.')
-    const found = await this.sources.resolve(input.type, input.version)
+    const pack = input.upload ? this.uploads.get(input.upload) : null
+    const found = await this.sources.resolve(input.type, input.version, pack && input.build)
 
     // Nothing may wait between choosing the port and folder and saving them, or two new servers could get the same ones
     const rows = [...this.entries.values()].map((e) => e.row)
     const port = this.nextPort()
-    const max = Math.min(input.type === 'forge' ? 6 : 4, this.machine().maxServerGb)
+    const heavy = input.type === 'forge' || input.type === 'neoforge'
+    const max = Math.min((pack?.facts.mods ?? 0) > 100 ? 8 : heavy ? 6 : 4, this.machine().maxServerGb)
     const row: ServerRow = {
       id: randomUUID(), name, type: input.type, version: input.version, java: found.java, jar: found.jar,
-      minRam: Math.min(2, max), maxRam: max, port, folder: freeFolder(this.root, name, rows.map((r) => r.folder)), state: 'installing', problem: null, lastPlayed: null, build: null,
+      minRam: Math.min(2, max), maxRam: max, port, folder: freeFolder(this.root, name, rows.map((r) => r.folder)), state: 'installing', problem: null, lastPlayed: null, build: pack ? (found.build ?? null) : null,
     }
     this.db.addServer(row)
+    // Kept until the server is ready, so Try again does not need it sent once more
+    if (pack) {
+      this.db.set(`pack:${row.id}`, JSON.stringify({ file: pack.file, root: pack.facts.root }))
+      this.uploads.used(input.upload!)
+    }
     const entry = this.track(row)
     void this.install(entry, input.seed?.trim() ?? '', true)
     return this.info(entry)
@@ -397,11 +409,17 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     try {
       this.db.saveServer(row)
       if (first && seed) this.db.set(`seed:${row.id}`, seed)
-      const found = await this.sources.resolve(row.type, row.version)
+      const found = await this.sources.resolve(row.type, row.version, row.build)
       row.jar = found.jar
+      row.build = found.build ?? null
       row.java = found.java
       await mkdir(row.folder, { recursive: true })
-      const label = { vanilla: 'Minecraft', paper: 'Paper', fabric: 'Fabric', forge: 'Forge' }[row.type]
+      const label = { vanilla: 'Minecraft', paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge' }[row.type]
+      const pack = JSON.parse(this.db.get(`pack:${row.id}`) ?? 'null') as { file: string; root: string } | null
+      if (pack) {
+        if (!existsSync(pack.file)) throw new UserError('The Server Pack is no longer here. Move this server to Trash and drop the pack again.')
+        await unzip(pack.file, row.folder, { rename: (n) => packTarget(pack.root, n), signal: this.stopInstallers.signal, onProgress: (f) => step('Unpacking the Server Pack', 2 + f * 3) })
+      }
       // An installer takes longer than its download, so it gets the larger part of the bar
       const [fileShare, javaShare] = found.installer ? [10, 30] : [45, 40]
       const file = path.join(row.folder, found.installer ?? found.jar)
@@ -410,11 +428,12 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       if (found.installer) {
         const began = Date.now()
         // The installer does not say how far it is, so the bar slows down as it nears the end
-        const tick = () => step(`Installing ${label} ${row.version}. This takes a minute or two`, 45 + 48 * (1 - Math.exp((began - Date.now()) / 40_000)))
+        let attempt = 1
+        const tick = () => step(attempt > 1 ? `Some downloads broke. Trying again, ${attempt} of 5` : `Installing ${label} ${row.version}. This takes a minute or two`, 45 + 48 * (1 - Math.exp((began - Date.now()) / 40_000)))
         tick()
         const timer = setInterval(tick, 1000)
         try {
-          await runInstaller(java, found.installer, row.folder, this.stopInstallers.signal)
+          await runInstaller(java, found.installer, row.folder, this.stopInstallers.signal, (n) => (attempt = n))
         } finally {
           clearInterval(timer)
         }
@@ -424,10 +443,18 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       step('Writing settings', 95)
       // The person ticked the EULA box on the New server page; create() refuses without it
       await writeFile(path.join(row.folder, 'eula.txt'), 'eula=true\n')
-      if (!existsSync(path.join(row.folder, 'server.properties'))) {
+      if (pack) {
+        // The pack's own settings stay, except the ones that belong to this computer
+        await setProperty(row.folder, 'server-port', String(row.port))
+        await setProperty(row.folder, 'server-ip', '')
+      } else if (!existsSync(path.join(row.folder, 'server.properties'))) {
         await writeProperties(row.folder, { 'server-port': String(row.port), motd: row.name, ...(seed && { 'level-seed': seed }) })
       }
       row.state = 'ready'
+      if (pack) {
+        await rm(pack.file, { force: true }).catch(() => {})
+        this.db.unset(`pack:${row.id}`)
+      }
     } catch (e) {
       row.state = 'failed'
       row.problem = messageOf(e)
