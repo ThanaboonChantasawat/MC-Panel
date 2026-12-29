@@ -16,7 +16,10 @@ Phase 1 is written. Forge was moved up from Phase 2 at the owner's request, and 
 The automated tests use stand-ins for the download sites and for the Minecraft server, and also run on Windows.
 Tried for real on 29 December 2026 on the owner's Windows 11 PC (32 GB, not the laptop): Forge 1.18.2, 1.20.1, 1.21.1 and 26.4.1, and
 Paper 1.21.1. Each was installed, started, sent a Thai chat line, stopped and started again, in a folder with Thai letters and a space.
-**Not tried yet:** Vanilla and Fabric for real, a player joining from another computer, and closing the window with X while a server is on.
+**Not tried yet:** Vanilla and Fabric for real, a player joining from another computer, the laptop itself, `start.bat`,
+and closing its window with Ctrl+C or X while a server is on.
+**Known gap:** a download that crawls but never fully stops does not time out and cannot be cancelled. Trying IPv6 first avoids the one
+slow route seen so far. If an install crawls on the laptop, check whether it has working IPv6 first.
 
 ## Read first
 

@@ -29,6 +29,6 @@ if errorlevel 1 (
   exit /b 1
 )
 
-start "" /min cmd /c "timeout /t 3 >nul & start http://localhost:3000"
+set OPEN_BROWSER=1
 node --disable-warning=ExperimentalWarning server\index.ts
 pause

@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { buildApp } from './app.ts'
 import { lanAddresses } from './files.ts'
@@ -19,6 +20,11 @@ console.log('\nmc-panel is on.')
 console.log(`  On this computer:  http://localhost:${port}`)
 for (const ip of lanAddresses()) console.log(`  From other devices: http://${ip}:${port}`)
 console.log('\nPress Ctrl+C here to close it. Servers are saved and stopped first.\n')
+
+// Set by start.bat. Opened from here so the page is never opened before the panel answers
+if (process.env.OPEN_BROWSER && process.platform === 'win32') {
+  spawn('explorer.exe', [`http://localhost:${port}`], { stdio: 'ignore' }).on('error', () => {})
+}
 
 let closing = false
 async function close() {
