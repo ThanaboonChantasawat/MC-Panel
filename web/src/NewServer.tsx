@@ -42,8 +42,12 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
   const fixed = !!pack?.type && !!pack.version
   const version = fixed ? pack.version! : versions.data?.includes(picked) ? picked : (versions.data?.[0] ?? '')
 
+  const starter = useQuery({ queryKey: ['starter', type, version], queryFn: () => api.starter(type, version), enabled: !!version && !pack && type !== 'vanilla', staleTime: 600_000, retry: false })
+  const [flipped, setFlipped] = useState<Set<string>>(new Set())
+  const ticked = pack ? [] : (starter.data ?? []).filter((s) => s.available && s.ticked !== flipped.has(s.slug)).map((s) => s.slug)
+
   const make = useMutation({
-    mutationFn: () => api.create({ name, type, version, seed: pack ? '' : seed, eula, ...(pack && { upload: pack.id, ...(fixed && pack.build && { build: pack.build }) }) }),
+    mutationFn: () => api.create({ name, type, version, seed: pack ? '' : seed, eula, starter: ticked, ...(pack && { upload: pack.id, ...(fixed && pack.build && { build: pack.build }) }) }),
     onSuccess: (s) => onMade(s.id),
   })
   const submit = (e: FormEvent) => {
@@ -118,6 +122,23 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
               <Problem>{versions.error.message}</Problem>
               <Button onClick={() => versions.refetch()}>Load versions again</Button>
             </div>
+          )}
+          {!pack && type !== 'vanilla' && (
+            <fieldset>
+              <legend className="mb-1 text-xl font-semibold">Start with these {type === 'paper' ? 'plugins' : 'mods'}?</legend>
+              <p className="mb-3 text-soft">They come from Modrinth. Friends do not need them{type === 'fabric' ? ', except Fabric API' : ''}.</p>
+              {starter.isFetching && <p className="text-dim">Checking which ones fit</p>}
+              {starter.error && <p className="text-dim">Modrinth could not be reached. The server can still be made, and these can be added later.</p>}
+              {starter.data?.map((s) => (
+                <label key={s.slug} className={`flex min-h-12 items-center gap-4 border-b border-raised py-2 ${s.available ? 'cursor-pointer' : 'text-dim'}`}>
+                  <input
+                    type="checkbox" className="size-5.5 shrink-0 accent-play" disabled={!s.available} checked={s.available && s.ticked !== flipped.has(s.slug)}
+                    onChange={() => setFlipped((now) => { const next = new Set(now); if (!next.delete(s.slug)) next.add(s.slug); return next })}
+                  />
+                  <span><span className="font-medium">{s.name}</span><span className="block text-[15px] text-dim">{s.available ? s.why : `No version for ${version} yet`}</span></span>
+                </label>
+              ))}
+            </fieldset>
           )}
         </div>
         <aside className="flex flex-[1_1_18rem] flex-col gap-5 self-start bg-side p-6">

@@ -131,9 +131,36 @@ export async function fakeWeb(): Promise<FakeWeb> {
     files[forge(id)] = installer
     files[`${forge(id)}.sha1`] = Buffer.from(hash('sha1', installer))
   }
-  const server = http.createServer((req, res) => {
-    const p = req.url!.split('?')[0]!
+  // A tiny Modrinth. The starter mods here are Chunky, and spark which has no build
+  const dep = (project_id: string, dependency_type = 'required') => ({ project_id, version_id: null, dependency_type })
+  const projects: Record<string, { client: string; deps?: object[]; none?: boolean; broken?: boolean }> = {
+    chunky: { client: 'optional' }, 'ferrite-core': { client: 'optional', broken: true }, spark: { client: 'optional', none: true },
+    waystones: { client: 'required', deps: [dep('balm')] }, balm: { client: 'required' }, needsspark: { client: 'required', deps: [dep('balm'), dep('spark')] },
+    hates: { client: 'required', deps: [dep('balm', 'incompatible')] }, serveronly: { client: 'unsupported' },
+  }
+  const modJars = Object.fromEntries(Object.keys(projects).map((id) => [id, fakeJar({ 'META-INF/mods.toml': `[[mods]]\nmodId="${id.replace('-', '')}"\nversion="1.0"\ndisplayName="${id}"\n` })]))
+  const project = (id: string) => ({ id, project_id: id, slug: id, title: id[0]!.toUpperCase() + id.slice(1), description: `About ${id}`, downloads: 1234, client_side: projects[id]!.client, server_side: 'required' })
+  const version = (id: string) => ({
+    id: `v-${id}`, project_id: id, name: id, version_number: '1.0', version_type: 'release', game_versions: ['1.21.1'], loaders: ['forge'], dependencies: projects[id]!.deps ?? [],
+    files: [{ url: `${url}/files/${id}.jar`, filename: `${id}-1.0.jar`, primary: true, size: 1, hashes: { sha1: hash('sha1', modJars[id]!), sha512: hash('sha512', modJars[id]!) } }],
+  })
+  for (const id of Object.keys(projects)) {
+    json[`/v2/project/${id}`] = () => project(id)
+    json[`/v2/project/${id}/version`] = () => (projects[id]!.none ? [] : [{ ...version(id), id: 'beta', version_type: 'beta' }, version(id)])
+    files[`/files/${id}.jar`] = modJars[id]!
+    if (projects[id]!.broken) damage.add(`/files/${id}.jar`)
+  }
+  json['/v2/search'] = () => ({ hits: ['waystones', 'balm'].map(project), total_hits: 2 })
+  const server = http.createServer(async (req, res) => {
+    const [p, query] = req.url!.split('?') as [string, string | undefined]
     hits.push(p)
+    if (p === '/v2/projects') return void res.end(JSON.stringify((JSON.parse(new URLSearchParams(query).get('ids')!) as string[]).map(project)))
+    if (p === '/v2/version_files') {
+      let sent = ''
+      for await (const c of req) sent += c
+      const asked = (JSON.parse(sent) as { hashes: string[] }).hashes
+      return void res.end(JSON.stringify(Object.fromEntries(Object.keys(projects).map(version).filter((v) => asked.includes(v.files[0]!.hashes.sha1)).map((v) => [v.files[0]!.hashes.sha1, v]))))
+    }
     const v = /^\/v\/(.+)\.json$/.exec(p)?.[1]
     const data = v ? { downloads: { server: { url: `${url}/vanilla.jar`, sha1: hash('sha1', jar) } }, javaVersion: { majorVersion: 21 } } : json[p]?.()
     if (data) return void res.setHeader('Content-Type', 'application/json').end(JSON.stringify(data))

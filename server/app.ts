@@ -1,7 +1,8 @@
 import cookie from '@fastify/cookie'
 import statics from '@fastify/static'
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
-import { existsSync } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import { MAX_MOD_BYTES, MAX_PACK_BYTES, SERVER_TYPES, type FoundServer, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
@@ -108,7 +109,7 @@ export async function buildApp(options: AppOptions) {
     '/api/servers',
     {
       schema: body(
-        { name: text(1, 60), type: { enum: SERVER_TYPES }, version: text(1, 20), seed: text(0, 100), eula: { type: 'boolean' }, upload: text(1, 40), build: text(1, 30) },
+        { name: text(1, 60), type: { enum: SERVER_TYPES }, version: text(1, 20), seed: text(0, 100), eula: { type: 'boolean' }, upload: text(1, 40), build: text(1, 30), starter: { type: 'array', maxItems: 40, items: text(1, 80) } },
         ['name', 'type', 'version', 'eula'],
       ),
     },
@@ -210,6 +211,24 @@ export async function buildApp(options: AppOptions) {
   app.patch<ByFile & { Body: { on: boolean } }>('/api/servers/:id/mods/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
     manager.mods(req.params.id).set(req.params.file, req.body.on),
   )
+
+  app.get<{ Params: { type: ServerType; version: string } }>('/api/starter/:type/:version', async (req) => {
+    if (!SERVER_TYPES.includes(req.params.type)) throw new UserError('Unknown server type.', 404)
+    return manager.modrinth.starter(req.params.type, req.params.version)
+  })
+  app.get<ById & { Querystring: { q?: string; what?: string; offset?: string } }>('/api/servers/:id/modrinth', async (req) =>
+    manager.searchMods(req.params.id, String(req.query.q ?? ''), req.query.what === 'datapack' ? 'datapack' : 'mod', Math.min(Math.max(0, Number(req.query.offset) || 0), 1000)),
+  )
+  app.post<ById & { Body: { project: string; what: 'mod' | 'datapack' } }>('/api/servers/:id/modrinth', { schema: body({ project: text(1, 80), what: { enum: ['mod', 'datapack'] } }) }, async (req) =>
+    manager.installFound(req.params.id, req.body.project, req.body.what),
+  )
+  app.get<ById>('/api/servers/:id/friends', async (req) => manager.friendMods(req.params.id))
+  app.get<ById & { Querystring: { leave?: string | string[] } }>('/api/servers/:id/friends.zip', async (req, reply) => {
+    const { file, name } = await manager.friendsZip(req.params.id, [req.query.leave ?? []].flat().map(String))
+    const stream = createReadStream(file)
+    stream.on('close', () => void rm(file, { force: true }).catch(() => {}))
+    return reply.header('Content-Type', 'application/zip').header('Content-Disposition', `attachment; filename="mods.zip"; filename*=UTF-8''${encodeURIComponent(name)}`).send(stream)
+  })
 
   app.get<ById>('/api/servers/:id/datapacks', async (req) => manager.listDatapacks(req.params.id))
   app.put<ByFile>('/api/servers/:id/datapacks/:file', { bodyLimit: MAX_MOD_BYTES }, async (req) => {

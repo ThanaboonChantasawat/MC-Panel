@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { MAX_MOD_BYTES, type DatapackInfo, type ServerInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { DropBox } from './drop.tsx'
+import { FindOnModrinth } from './Modrinth.tsx'
 import { Button, Problem } from './ui.tsx'
 
 export function DatapacksTab({ server }: { server: ServerInfo }) {
@@ -94,6 +95,7 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
           <ul>{list.map(row)}</ul>
         </section>
       )}
+      <FindOnModrinth server={server} what="datapack" word="datapack" />
     </div>
   )
 }

@@ -1,0 +1,32 @@
+{
+  "fabric": [
+    { "slug": "fabric-api", "name": "Fabric API", "why": "Most other Fabric mods need it", "ticked": true, "friends": true },
+    { "slug": "lithium", "name": "Lithium", "why": "Makes mobs and machines lighter", "ticked": true },
+    { "slug": "ferrite-core", "name": "FerriteCore", "why": "Uses less memory", "ticked": true },
+    { "slug": "spark", "name": "spark", "why": "Finds what makes the server slow", "ticked": true },
+    { "slug": "chunky", "name": "Chunky", "why": "Makes land ahead of time, for the Map page", "ticked": true },
+    { "slug": "c2me-fabric", "name": "C2ME", "why": "Faster chunks, uses more processor", "ticked": false },
+    { "slug": "scalablelux", "name": "ScalableLux", "why": "Faster light", "ticked": false }
+  ],
+  "neoforge": [
+    { "slug": "lithium", "name": "Lithium", "why": "Makes mobs and machines lighter", "ticked": true },
+    { "slug": "ferrite-core", "name": "FerriteCore", "why": "Uses less memory", "ticked": true },
+    { "slug": "spark", "name": "spark", "why": "Finds what makes the server slow", "ticked": true },
+    { "slug": "chunky", "name": "Chunky", "why": "Makes land ahead of time, for the Map page", "ticked": true },
+    { "slug": "modernfix", "name": "ModernFix", "why": "Starts big modpacks faster", "ticked": false },
+    { "slug": "c2me-neoforge", "name": "C2ME (Experimental)", "why": "Faster chunks, uses more processor", "ticked": false }
+  ],
+  "forge": [
+    { "slug": "ferrite-core", "name": "FerriteCore", "why": "Uses less memory", "ticked": true },
+    { "slug": "spark", "name": "spark", "why": "Finds what makes the server slow", "ticked": true },
+    { "slug": "chunky", "name": "Chunky", "why": "Makes land ahead of time, for the Map page", "ticked": true },
+    { "slug": "modernfix", "name": "ModernFix", "why": "Starts big modpacks faster", "ticked": false }
+  ],
+  "paper": [
+    { "slug": "chunky", "name": "Chunky", "why": "Makes land ahead of time, for the Map page", "ticked": true },
+    { "slug": "luckperms", "name": "LuckPerms", "why": "Decides who may do what", "ticked": false },
+    { "slug": "essentialsx", "name": "EssentialsX", "why": "Homes, warps and teleport requests", "ticked": false },
+    { "slug": "coreprotect", "name": "CoreProtect", "why": "Shows who broke what, and undoes it", "ticked": false }
+  ],
+  "vanilla": []
+}

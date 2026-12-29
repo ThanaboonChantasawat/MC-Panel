@@ -1,0 +1,118 @@
+import { rm } from 'node:fs/promises'
+import path from 'node:path'
+import type { FriendMod } from '../shared/types.ts'
+import type { Step } from './backups.ts'
+import type { ServerRow } from './db.ts'
+import { UserError } from './errors.ts'
+import { loadersOf, starterList, type Modrinth, type ModVersion } from './modrinth.ts'
+import { inspectJar, type Mods } from './mods.ts'
+
+const LOADERS = { forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric', paper: 'Paper', vanilla: 'Vanilla' }
+
+/** Modrinth project IDs of the jars that are on, and the file of each */
+export async function projectsHere(modrinth: Modrinth, mods: Mods): Promise<Map<string, { file: string; version: ModVersion }>> {
+  const on = (await mods.list()).filter((m) => m.on)
+  const found = await modrinth.identify(on.map((m) => mods.pathOf(m.file)))
+  return new Map([...found].map(([full, version]) => [version.project_id, { file: path.basename(full), version }]))
+}
+
+/** Adds something from Modrinth with everything it needs. Nothing is added when one of the parts cannot be had */
+export async function installMod(modrinth: Modrinth, row: ServerRow, mods: Mods, id: string, step: Step['step']): Promise<{ added: string[]; files: string[]; notes: string[] }> {
+  const loaders = loadersOf(row.type, row.version)
+  const what = `${LOADERS[row.type]} ${row.version}`
+  step('Looking it up on Modrinth')
+  const first = await modrinth.best(id, loaders, row.version)
+  if (!first) throw new UserError(`${(await modrinth.project(id)).title} has no build for ${what}.`, 409)
+  const here = await projectsHere(modrinth, mods)
+  if (here.has(first.project_id)) throw new UserError(`${(await modrinth.project(id)).title} is already here.`, 409)
+
+  const plan = new Map<string, ModVersion>([[first.project_id, first]])
+  for (const v of plan.values()) {
+    for (const d of v.dependencies) {
+      if (d.dependency_type === 'incompatible' && d.project_id && (here.has(d.project_id) || plan.has(d.project_id))) {
+        const [a, b] = await modrinth.projects([v.project_id, d.project_id])
+        throw new UserError(`${a?.title ?? 'This mod'} and ${b?.title ?? 'another mod here'} do not work together. Turn one of them off first.`, 409)
+      }
+      if (d.dependency_type !== 'required') continue
+      const exact = d.version_id ? await modrinth.version(d.version_id).catch(() => null) : null
+      const project = d.project_id ?? exact?.project_id
+      if (!project || here.has(project) || plan.has(project)) continue
+      const fits = exact?.game_versions.includes(row.version) && exact.loaders.some((l) => loaders.includes(l))
+      const need = fits ? exact! : await modrinth.best(project, loaders, row.version)
+      if (!need) throw new UserError(`It also needs ${(await modrinth.project(project)).title}, which has no build for ${what}. Nothing was added.`, 409)
+      plan.set(project, need)
+      if (plan.size > 60) throw new UserError('This needs too many other mods to add by itself.')
+    }
+  }
+
+  const titles = new Map((await modrinth.projects([...plan.keys()])).map((p) => [p.id, p.title]))
+  const got: { file: string; name: string; title: string; first: boolean }[] = []
+  const notes: string[] = []
+  const added: string[] = []
+  const files: string[] = []
+  try {
+    for (const [i, v] of [...plan.values()].entries()) {
+      const title = titles.get(v.project_id) ?? v.name
+      got.push({ ...(await modrinth.fetch(v, await mods.folder(), (f) => step(`Downloading ${title}`, (i + f) / plan.size))), title, first: v === first })
+    }
+    step('Adding the files')
+    // What others need goes first, so a stop halfway never leaves a mod without its parts
+    for (const g of got.toReversed()) {
+      const { ids } = await inspectJar(g.file)
+      const have = await mods.loadedIds()
+      if (!g.first && ids.some((x) => have.has(x))) continue
+      const r = await mods.take(g.name, g.file)
+      if (r.turnedOff.length) notes.push(`${r.turnedOff.join(', ')} was turned off, because it is the same thing in another version.`)
+      added.push(g.title)
+      files.push(g.name)
+    }
+  } finally {
+    await Promise.all(got.map((g) => rm(g.file, { force: true }).catch(() => {})))
+  }
+  return { added: added.reverse(), files, notes }
+}
+
+/** Which mods friends need in their own game, and why the panel thinks so */
+export async function friendMods(modrinth: Modrinth, row: ServerRow, mods: Mods): Promise<FriendMod[]> {
+  const list = (await mods.list()).filter((m) => m.on && !m.madeFor)
+  const known = new Map<string, string>()
+  const sides = new Map<string, string>()
+  const slugs = new Map<string, string>()
+  let offline = false
+  try {
+    const here = await projectsHere(modrinth, mods)
+    for (const [project, { file }] of here) known.set(file, project)
+    for (const p of await modrinth.projects([...here.keys()])) {
+      sides.set(p.id, p.client_side)
+      slugs.set(p.id, p.slug)
+    }
+  } catch {
+    offline = true
+  }
+  const starters = new Set((await starterList(row.type)).filter((s) => !s.friends).map((s) => s.slug))
+  return list.map((m) => {
+    const project = known.get(m.file) ?? ''
+    const side = sides.get(project)
+    const [include, why] =
+      side === 'unsupported' ? [false, 'Only does something on the server']
+      : side && starters.has(slugs.get(project) ?? '') ? [false, 'Helps the server, friends can do without']
+      : side === 'optional' ? [true, 'Might work without it, but keep it to be safe']
+      : side === 'required' ? [true, 'Friends need it']
+      : [true, offline ? 'Modrinth could not be reached, so this is not checked' : 'Not on Modrinth, so this is not checked']
+    return { file: m.file, name: m.version ? `${m.name} ${m.version}` : m.name, include, why }
+  })
+}
+
+export const friendsReadme = (row: ServerRow, count: number) =>
+  [
+    `Mods for playing on ${row.name}`,
+    '',
+    `1. Install ${LOADERS[row.type]}${row.build ? ` ${row.build}` : ''} for Minecraft ${row.version}.`,
+    row.type === 'forge' ? '   Get it from https://files.minecraftforge.net' : row.type === 'neoforge' ? '   Get it from https://neoforged.net' : '   Get it from https://fabricmc.net/use',
+    '2. Start the game once with it, then close the game.',
+    '3. Press Windows + R, type %appdata%\\.minecraft and press Enter.',
+    `4. Copy the ${count} files from the "mods" folder of this zip into the "mods" folder there.`,
+    '   If mods from another server are in there, move those away first.',
+    `5. Start the game with ${LOADERS[row.type]} and join.`,
+    '',
+  ].join('\r\n')

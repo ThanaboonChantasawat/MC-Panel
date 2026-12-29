@@ -4,6 +4,7 @@ import { MAX_MOD_BYTES, type ServerInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { DropBox } from './drop.tsx'
 import { bytes } from './format.ts'
+import { FindOnModrinth, ForFriends, Suggested } from './Modrinth.tsx'
 import { Problem } from './ui.tsx'
 
 interface Upload {
@@ -107,6 +108,9 @@ export function ModsTab({ server }: { server: ServerInfo }) {
           </ul>
         </section>
       )}
+      {mods.data && <Suggested server={server} installed={mods.data.map((m) => m.name)} />}
+      <FindOnModrinth server={server} what="mod" word={word} />
+      {!plugins && <ForFriends server={server} />}
       <p className="text-dim">
         {plugins
           ? 'Players do not need to install plugins. A backup is made before the first change after playing, so you can go back.'

@@ -95,6 +95,8 @@ export interface NewServer {
   upload?: string
   /** The exact loader build that pack was made with */
   build?: string
+  /** Modrinth names of the starter mods to add */
+  starter?: string[]
 }
 
 export interface PackFacts {
@@ -174,6 +176,34 @@ export interface DatapackInfo {
   fits: boolean | null
   /** Changed while the server was on, and only used after a restart */
   waits: boolean
+}
+
+export interface FoundMod {
+  id: string
+  slug: string
+  name: string
+  description: string
+  downloads: number
+  /** Whether it does anything on a server */
+  onServer: boolean
+  /** What Modrinth says about players' own games: required, optional or unsupported */
+  inGame: string
+  installed: boolean
+}
+export interface StarterMod {
+  slug: string
+  name: string
+  why: string
+  ticked: boolean
+  /** There is a build for this exact loader and version */
+  available: boolean
+}
+export interface FriendMod {
+  file: string
+  name: string
+  include: boolean
+  /** Why the panel chose so */
+  why: string
 }
 
 export interface FolderList {

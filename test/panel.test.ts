@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, LogLine, ModInfo, PackUpload, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, FriendMod, LogLine, ModInfo, PackUpload, ServerInfo, StarterMod, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -53,7 +53,7 @@ class Client {
 }
 
 async function open(dataDir: string, web?: FakeWeb, stuckAfterMs?: number) {
-  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, adoptium: web.url }
+  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, adoptium: web.url, modrinth: web.url }
   const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs } })
   await panel.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (panel.app.server.address() as net.AddressInfo).port
@@ -531,6 +531,45 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.equal((await backups(s.id)).list[0]!.name, 'Kept')
     assert.equal((await p.client.call('POST', `/api/servers/${from.id}/detach`)).status, 409)
     for (const bad of ['C:\\', tempDir('empty'), 'relative']) assert.ok((await p.client.call('GET', `/api/found?at=${encodeURIComponent(bad)}`)).status >= 400)
+  })
+
+  test('mods come from Modrinth with what they need, and friends get a zip', async () => {
+    const list = (await p.client.call('GET', '/api/starter/forge/1.21.1')).body as StarterMod[]
+    assert.deepEqual(list.map((s) => [s.slug, s.available, s.ticked]), [['ferrite-core', true, true], ['spark', false, false], ['chunky', true, true], ['modernfix', false, false]])
+    const s = await make({ name: 'Friends', type: 'forge', version: '1.21.1', starter: ['chunky', 'spark', 'ferrite-core'] })
+    await p.client.waitFor(s.id, 'stopped')
+    const mods = async () => ((await p.client.call('GET', `/api/servers/${s.id}/mods`)).body as ModInfo[]).map((m) => `${m.name}${m.on ? '' : ' off'}`)
+    for (let i = 0; i < 100 && (await p.client.server(s.id))!.job; i++) await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(await mods(), ['chunky'], 'one has no build and one arrived damaged, but the server was made')
+    const said = p.panel.manager.runner(s.id).lines.map((l) => l.text).join('\n')
+    assert.match(said, /spark was left out\. Spark has no build for Forge 1\.21\.1/)
+    assert.match(said, /ferrite-core was left out\. The downloaded file was damaged/)
+
+    // The first start fails because of the starter set, so it is turned off
+    writeFileSync(path.join(s.folder, 'hates-chunky'), '')
+    await act(s.id, 'start')
+    await p.client.waitFor(s.id, 'running')
+    assert.deepEqual(await mods(), ['chunky off'])
+    await act(s.id, 'stop')
+    await p.client.waitFor(s.id, 'stopped')
+
+    const add = (project: string) => p.client.call('POST', `/api/servers/${s.id}/modrinth`, { project, what: 'mod' })
+    assert.match((await add('needsspark')).body.message, /also needs Spark, which has no build.*Nothing was added/)
+    assert.deepEqual(await mods(), ['chunky off'])
+    assert.equal((await add('waystones')).body.text, 'Added Waystones, Balm.')
+    assert.match((await add('balm')).body.message, /Balm is already here/)
+    assert.match((await add('hates')).body.message, /Hates and Balm do not work together/)
+    assert.equal((await add('serveronly')).status, 200)
+    assert.ok(!readdirSync(path.join(s.folder, 'mods')).some((f) => f.endsWith('.part')))
+    const found = await p.client.call('GET', `/api/servers/${s.id}/modrinth?q=way`)
+    assert.deepEqual(found.body.hits.map((h: { name: string; installed: boolean }) => [h.name, h.installed]), [['Waystones', true], ['Balm', true]])
+
+    const friends = (await p.client.call('GET', `/api/servers/${s.id}/friends`)).body as FriendMod[]
+    assert.deepEqual(friends.map((f) => [f.name, f.include]), [['balm 1.0', true], ['serveronly 1.0', false], ['waystones 1.0', true]])
+    const zip = await fetch(`${p.client.base}/api/servers/${s.id}/friends.zip?leave=serveronly-1.0.jar`, { headers: { cookie: p.client.cookie } })
+    const file = path.join(tempDir('zip'), 'f.zip')
+    writeFileSync(file, Buffer.from(await zip.arrayBuffer()))
+    assert.deepEqual((await listZip(file)).map((f) => f.name).sort(), ['READ ME.txt', 'mods/balm-1.0.jar', 'mods/waystones-1.0.jar'])
   })
 
   test('a world is fitted to the server, and the old one is kept', async () => {

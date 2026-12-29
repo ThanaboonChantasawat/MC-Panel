@@ -82,10 +82,10 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [x] Edit `server.properties` and mod/plugin config files, as a form or as text, with search across all files (see below) (`server/configs.ts`,
   `server/formats.ts`). Live changes only through commands (difficulty, invite list) and Forge's own file watching. **Left out:** the
   Management Protocol of 1.21.9+, and plugin reload commands
-- [ ] "Make zip for friends": the mods friends must install, leaving out server-only ones
+- [x] "Make zip for friends": the mods friends must install, leaving out server-only ones
 - [ ] A page that explains how to let friends in from outside (see `docs/api-notes.md`)
 - [ ] Command suggestions in the console, including commands from mods and plugins (see below)
-- [ ] Starter mods/plugins added when a server is created, chosen by server type (see below)
+- [x] Starter mods/plugins added when a server is created, chosen by server type (`server/starter-mods.json`)
 - [x] Delete a server: move it to Trash, put it back, or delete it forever
 - [x] Import an existing server by choosing its folder
 - [x] Bring in a single-player or Essential world: drag the world folder as a .zip, fit it to the server type and version, and list the
@@ -99,7 +99,7 @@ Only move the real world in after this phase.
 
 ### Phase 3: Convenience
 
-- [ ] Search and install mods/plugins from Modrinth, including required dependencies
+- [x] Search and install mods/plugins/datapacks from Modrinth, including required dependencies (`server/modrinth.ts`, `server/addons.ts`)
 - [ ] Explain crashes: read the log and crash report, say which mod is the problem, and offer a fix or undo
 - [ ] Clone a server, and save one as a template for new servers
 - [ ] Tools page: best settings, find what's slow, try mod updates in a copy, check the connection, disk space (see below)
@@ -239,7 +239,7 @@ Every new server gets a starter set. Ticked ones are installed unless the owner 
   then link to the official page and accept a dragged .jar
 - Server Pack or imported server: compare by mod ID with what is already there. Show only what is missing, ticked off by default,
   because a pack may leave a mod out on purpose
-- If the first start fails, retry without the starter set to learn whether it was the cause, then say which one
+- If the first start fails, retry without the starter set to learn whether it was the cause. The panel names the whole set, not the one mod
 
 ### Players
 

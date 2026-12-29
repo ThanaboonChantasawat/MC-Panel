@@ -12,6 +12,7 @@ export interface Urls {
   forgeMaven: string
   neoforge: string
   adoptium: string
+  modrinth: string
 }
 export const REAL_URLS: Urls = {
   mojang: 'https://piston-meta.mojang.com',
@@ -21,6 +22,7 @@ export const REAL_URLS: Urls = {
   forgeMaven: 'https://maven.minecraftforge.net',
   neoforge: 'https://maven.neoforged.net/releases',
   adoptium: 'https://api.adoptium.net',
+  modrinth: 'https://api.modrinth.com',
 }
 
 export interface Resolved extends FileSource {

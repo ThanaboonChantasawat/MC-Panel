@@ -11,15 +11,16 @@ import { UserError } from './errors.ts'
 // Node falls back to IPv4 by itself when IPv6 does not connect
 setDefaultResultOrder('ipv6first')
 
-const USER_AGENT = 'mc-panel/0.1.0 (https://github.com/ThanaboonChantasawat/MC-Panel)'
+// Says what kind of program this is, and nothing about who runs it
+const USER_AGENT = 'minecraft-server-panel/0.1.0'
 const STALL_MS = 60_000
 
 const hostOf = (url: string) => new URL(url).host
 
-async function request(url: string, signal: AbortSignal): Promise<Response> {
+async function request(url: string, signal: AbortSignal, send?: unknown): Promise<Response> {
   let res: Response
   try {
-    res = await fetch(url, { headers: { 'User-Agent': USER_AGENT }, signal })
+    res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, ...(send !== undefined && { 'Content-Type': 'application/json' }) }, signal, ...(send !== undefined && { method: 'POST', body: JSON.stringify(send) }) })
   } catch (e) {
     if (signal.aborted) throw new UserError(`${hostOf(url)} did not answer in time. Try again in a moment.`, 502)
     throw new UserError(`Could not reach ${hostOf(url)}. Check that this computer is online.`, 502)
@@ -42,9 +43,19 @@ export async function getJson<T>(url: string): Promise<T> {
   }
 }
 
+/** Asks a question that is too long for an address */
+export async function postJson<T>(url: string, body: unknown): Promise<T> {
+  const res = await request(url, AbortSignal.timeout(30_000), body)
+  try {
+    return (await res.json()) as T
+  } catch {
+    throw new UserError(`${hostOf(url)} sent something the panel could not read.`, 502)
+  }
+}
+
 export interface FileSource {
   url: string
-  hash?: { algo: 'sha1' | 'sha256'; value: string }
+  hash?: { algo: 'sha1' | 'sha256' | 'sha512'; value: string }
 }
 
 /** Downloads to a temporary name and only puts the file in place once it is complete and its hash matches */

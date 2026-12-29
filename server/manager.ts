@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { existsSync } from 'node:fs'
+import { createReadStream, existsSync } from 'node:fs'
 import { mkdir, rm, statfs, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Configs } from './configs.ts'
+import { friendMods, friendsReadme, installMod, projectsHere } from './addons.ts'
+import { loadersOf, Modrinth, type What } from './modrinth.ts'
 import { Datapacks } from './datapacks.ts'
 import type { Db, ServerRow } from './db.ts'
 import { download } from './download.ts'
@@ -23,7 +25,7 @@ import { packTarget } from './packs.ts'
 import { Uploads } from './uploads.ts'
 import { inspectServer } from './import.ts'
 import { worldTarget } from './worlds.ts'
-import { filesUnder, unzip } from './zip.ts'
+import { filesUnder, unzip, writeZip } from './zip.ts'
 
 const GB = 1024 ** 3
 const FIRST_PORT = 25565
@@ -39,6 +41,8 @@ interface Entry {
   job: { text: string; progress: number | null; stop: AbortController; done: Promise<unknown> } | null
   /** Set while a backup before a change is being made, so many changes at once share it */
   safety: Promise<void> | null
+  /** The running job itself is changing mods */
+  ownJob: boolean
   /** Started without any datapacks */
   safe: boolean
 }
@@ -60,6 +64,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   readonly uploads: Uploads
   readonly configs: Configs
   private packs: Datapacks
+  readonly modrinth: Modrinth
   private clock: NodeJS.Timeout
   private stopInstallers = new AbortController()
 
@@ -82,6 +87,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     this.uploads = new Uploads(dataDir)
     this.configs = new Configs(db, dataDir)
     this.packs = new Datapacks(db)
+    this.modrinth = new Modrinth(this.sources.urls.modrinth)
     void this.uploads.tidy(db.servers().map((r) => (JSON.parse(db.get(`pack:${r.id}`) ?? 'null') as { file: string } | null)?.file ?? ''))
     void this.backups.tidy(db.servers()).catch(() => {})
     this.clock = setInterval(() => this.tick(), 60_000)
@@ -117,7 +123,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   }
 
   private track(row: ServerRow): Entry {
-    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, mods: null, preparing: false, job: null, safety: null, safe: false }
+    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, mods: null, preparing: false, job: null, safety: null, safe: false, ownJob: false }
     this.entries.set(row.id, entry)
     let wasRunning = false
     entry.runner.on('change', () => {
@@ -126,6 +132,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         this.db.saveServer(entry.row)
         // The world keeps changing from here on, so no backup made earlier or meanwhile counts as the way back
         this.db.set(`since:${row.id}`, PLAYING)
+        this.db.unset(`starter:${row.id}`)
         // The order and new packs are only known to the game once it runs
         if (!entry.safe) void this.packs.sync(row, entry.runner).catch((e) => entry.runner.say(`The datapacks could not be put in order. ${messageOf(e)}`))
       }
@@ -134,6 +141,11 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     })
     // A copy made while the server was going down cannot be trusted
     entry.runner.on('ended', () => {
+      const starters = entry.runner.problem && this.db.get(`starter:${row.id}`)
+      if (starters && !this.closing) {
+        this.db.unset(`starter:${row.id}`)
+        void this.withoutStarters(entry, JSON.parse(starters)).catch((e) => entry.runner.say(messageOf(e)))
+      }
       entry.job?.stop.abort()
       if (!this.closing && this.db.get(`since:${row.id}`) === PLAYING) this.db.set(`since:${row.id}`, new Date().toISOString())
     })
@@ -176,7 +188,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   mods(id: string): Mods {
     const entry = this.entry(id)
-    entry.mods ??= new Mods(entry.row.type, entry.row.version, entry.row.folder, () => this.mustBeOff(entry), () => this.safety(entry, `Before changing ${entry.row.type === 'paper' ? 'plugins' : 'mods'}`))
+    entry.mods ??= new Mods(entry.row.type, entry.row.version, entry.row.folder, () => this.mustBeOff(entry, entry.ownJob), () => this.safety(entry, `Before changing ${entry.row.type === 'paper' ? 'plugins' : 'mods'}`))
     return entry.mods
   }
 
@@ -511,6 +523,119 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     await this.start(id, true)
   }
 
+  // Modrinth
+
+  async searchMods(id: string, q: string, what: What, offset: number): Promise<{ hits: FoundMod[]; total: number }> {
+    const { row } = this.entry(id)
+    const loaders = loadersOf(row.type, row.version, what)
+    if (!loaders.length) throw new UserError('A Vanilla server cannot load mods. Datapacks work on it.', 409)
+    const found = await this.modrinth.search(q.trim().slice(0, 100), loaders, row.version, what, offset)
+    if (what === 'mod') {
+      const here = await projectsHere(this.modrinth, this.mods(id)).catch(() => new Map())
+      for (const h of found.hits) h.installed = here.has(h.id)
+    }
+    return found
+  }
+
+  async installFound(id: string, project: string, what: What): Promise<{ text: string }> {
+    const entry = this.entry(id)
+    const { row } = entry
+    if (what === 'datapack') {
+      const v = await this.modrinth.best(project, ['datapack'], row.version)
+      if (!v) throw new UserError(`It has no build for Minecraft ${row.version}.`, 409)
+      const { file, name } = await this.modrinth.fetch(v, this.uploads.dir)
+      try {
+        return await this.addDatapack(id, name, createReadStream(file))
+      } finally {
+        await rm(file, { force: true }).catch(() => {})
+      }
+    }
+    this.mustBeOff(entry)
+    const mods = this.mods(id)
+    await this.safety(entry, `Before changing ${row.type === 'paper' ? 'plugins' : 'mods'}`)
+    // The lock is held here, so the check inside only looks at whether the server is off
+    const r = await this.run(entry, 'Adding from Modrinth', ({ step }) => this.locked(entry, () => installMod(this.modrinth, row, mods, project, step)))
+    return { text: [`Added ${r.added.join(', ')}.`, ...r.notes].join(' ') }
+  }
+
+  /** Lets the mods code change files while its own job holds the lock */
+  private async locked<T>(entry: Entry, work: () => Promise<T>): Promise<T> {
+    entry.ownJob = true
+    try {
+      return await work()
+    } finally {
+      entry.ownJob = false
+    }
+  }
+
+  /** The starter set of a new server. A mod that cannot be had is left out and never stops the server from being made */
+  private async addStarters(entry: Entry, slugs: string[]) {
+    const { row, runner } = entry
+    const files: string[] = []
+    await this.run(entry, 'Adding the starter set', ({ step }) =>
+      this.locked(entry, async () => {
+        for (const slug of slugs) {
+          try {
+            const r = await installMod(this.modrinth, row, this.mods(row.id), slug, step)
+            files.push(...r.files)
+            runner.say(`Added ${r.added.join(', ')}.`)
+          } catch (e) {
+            if (!/already here/.test(messageOf(e))) runner.say(`${slug} was left out. ${messageOf(e)}`)
+          }
+        }
+      }),
+    )
+    if (files.length) this.db.set(`starter:${row.id}`, JSON.stringify(files))
+  }
+
+  /** The first start failed. Tries once without the starter set, to learn whether that was the cause */
+  private async withoutStarters(entry: Entry, files: string[]) {
+    const { row, runner } = entry
+    const mods = this.mods(row.id)
+    runner.say('The first start failed. Trying again without the starter set, to see if that is the cause.')
+    const here = new Set((await mods.list()).filter((m) => m.on).map((m) => m.file))
+    const mine = files.filter((f) => here.has(f))
+    if (!mine.length) return
+    const problem = runner.problem
+    for (const f of mine) await mods.set(f, false)
+    const ended = new Promise<boolean>((resolve) => {
+      const on = () => {
+        if (runner.status !== 'running' && runner.alive) return
+        if (runner.status === 'starting') return
+        runner.off('change', on)
+        resolve(runner.status === 'running')
+      }
+      runner.on('change', on)
+    })
+    await this.start(row.id)
+    if (await ended) {
+      runner.say(`It works without the starter set, so one of these is the cause: ${mine.join(', ')}. They are turned off now. Turn them on one at a time.`)
+      return
+    }
+    for (const f of mine) await mods.set(f.endsWith('.disabled') ? f : `${f}.disabled`, true).catch(() => {})
+    runner.say('It also fails without the starter set, so that is not the cause. The set is on again.')
+    if (problem) runner.problem = problem
+    this.changed(entry)
+  }
+
+  async friendMods(id: string): Promise<FriendMod[]> {
+    const { row } = this.entry(id)
+    if (row.type === 'paper' || row.type === 'vanilla') return []
+    return friendMods(this.modrinth, row, this.mods(id))
+  }
+
+  /** Packs the mods friends need, without the ones named. The caller removes the file */
+  async friendsZip(id: string, leave: string[]): Promise<{ file: string; name: string }> {
+    const { row } = this.entry(id)
+    const mods = this.mods(id)
+    const list = (await mods.list()).filter((m) => m.on && !m.madeFor && !leave.includes(m.file))
+    if (!list.length) throw new UserError('Pick at least one mod.')
+    const to = path.join(this.uploads.dir, `friends-${randomUUID()}.zip`)
+    await mkdir(this.uploads.dir, { recursive: true })
+    await writeZip(to, list.map((m) => ({ full: mods.pathOf(m.file), name: `mods/${m.file}`, size: m.size, mtime: new Date(), optional: false })), { extra: { 'READ ME.txt': friendsReadme(row, list.length) } })
+    return { file: to, name: `${row.name.replace(/[^\p{L}\p{M}\p{N} ._-]/gu, '').trim() || 'server'} mods for friends.zip` }
+  }
+
   private nextPort() {
     const taken = new Set(this.shown().map((e) => e.row.port))
     let port = FIRST_PORT
@@ -541,7 +666,9 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       this.uploads.used(input.upload!)
     }
     const entry = this.track(row)
-    void this.install(entry, input.seed?.trim() ?? '', true)
+    void this.install(entry, input.seed?.trim() ?? '', true).then(async () => {
+      if (row.state === 'ready' && input.starter?.length) await this.addStarters(entry, input.starter)
+    }).catch((e) => entry.runner.say(messageOf(e)))
     return this.info(entry)
   }
 

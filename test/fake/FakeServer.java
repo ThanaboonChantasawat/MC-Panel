@@ -15,6 +15,7 @@ public class FakeServer {
         Properties p = new Properties();
         try (InputStream in = Files.newInputStream(Path.of("server.properties"))) { p.load(in); }
         log("Starting minecraft server version test");
+        if (Files.exists(Path.of("mods", "chunky-1.0.jar")) && Files.exists(Path.of("hates-chunky"))) { log("Something is wrong"); System.exit(1); }
         // Only this computer can connect, so Windows Firewall does not ask about the tests' temporary Java every time
         ServerSocket socket = new ServerSocket(Integer.parseInt(p.getProperty("server-port")), 50, InetAddress.getLoopbackAddress());
         log("Preparing level \"world\"");

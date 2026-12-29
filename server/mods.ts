@@ -200,11 +200,29 @@ export class Mods {
     const same = (await this.files()).find((f) => jarName(f).toLowerCase() === name.toLowerCase())
     if (same) throw new UserError(isOn(same) ? `${name} is already here.` : `${name} is already here, but turned off. Turn it on in the list.`, 409)
 
-    const part = `.${randomUUID()}.part`
-    const temp = path.join(this.dir, part)
+    const temp = path.join(await this.folder(), `.${randomUUID()}.part`)
     try {
-      await mkdir(this.dir, { recursive: true })
       await saveUpload(body, temp, limit)
+      return await this.take(name, temp)
+    } catch (e) {
+      await rm(temp, { force: true })
+      throw e
+    }
+  }
+
+  async folder(): Promise<string> {
+    await mkdir(this.dir, { recursive: true })
+    return this.dir
+  }
+  pathOf(file: string): string {
+    return path.join(this.dir, file)
+  }
+
+  /** Puts a file that is already in the folder, under a temporary name, in its place. Removes it when it does not fit */
+  async take(name: string, temp: string): Promise<ModAdded> {
+    checkName(name)
+    this.guard()
+    try {
       const facts = await inspectJar(temp).catch(() => {
         throw new UserError(`${name} is damaged or is not a real .jar. Download it again.`)
       })
@@ -214,7 +232,7 @@ export class Mods {
       }
       await this.before()
       const turnedOff = await this.turnOffTwins(name, facts.ids)
-      await this.move(part, name)
+      await this.move(path.basename(temp), name)
       return { name: titleOf(facts, name), turnedOff, unknown: facts.kinds.length === 0, clientOnly: facts.clientOnly }
     } catch (e) {
       await rm(temp, { force: true })
