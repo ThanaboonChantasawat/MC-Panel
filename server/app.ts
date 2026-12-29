@@ -10,6 +10,7 @@ import { Auth, COOKIE, isLocal, SESSION_DAYS } from './auth.ts'
 import { Db } from './db.ts'
 import { UserError } from './errors.ts'
 import { inspectServer, listFolders } from './import.ts'
+import { MAX_RADIUS } from './land.ts'
 import { Manager } from './manager.ts'
 import type { RunnerOptions } from './runner.ts'
 import type { Urls } from './sources.ts'
@@ -270,6 +271,24 @@ export async function buildApp(options: AppOptions) {
     await manager.inviteOnly(req.params.id, req.body.inviteOnly)
     return { ok: true }
   })
+  app.get<ById & { Querystring: { dim?: string; since?: string } }>('/api/servers/:id/land', async (req) => manager.land(req.params.id, req.query.dim ?? '', Number(req.query.since) || 0))
+  app.get<ById & { Querystring: { dim?: string; x?: string; z?: string } }>('/api/servers/:id/land/picture', async (req, reply) => {
+    const { id } = manager.get(req.params.id)
+    const [x, z] = [Number(req.query.x), Number(req.query.z)]
+    if (!Number.isInteger(x) || !Number.isInteger(z)) throw new UserError('Unknown place.')
+    const file = await manager.pictures.read(id, req.query.dim ?? '', x, z)
+    // The address holds the time of the picture, so a changed one has another address
+    return reply.header('Content-Type', 'image/png').header('Cache-Control', 'private, max-age=86400').send(file)
+  })
+  const place = { type: 'integer', minimum: -29_000_000, maximum: 29_000_000 }
+  app.post<ById & { Body: { what: 'start' | 'pause' | 'resume' | 'cancel'; area?: { dim: string; x: number; z: number; radius: number; calm: boolean; off: boolean } } }>(
+    '/api/servers/:id/land',
+    { schema: body({ what: { enum: ['start', 'pause', 'resume', 'cancel'] }, area: { type: 'object', additionalProperties: false, required: ['dim', 'x', 'z', 'radius', 'calm', 'off'], properties: { dim: text(3, 100), x: place, z: place, radius: { type: 'integer', minimum: 100, maximum: MAX_RADIUS }, calm: { type: 'boolean' }, off: { type: 'boolean' } } } }, ['what']) },
+    async (req) => {
+      await manager.makeLand(req.params.id, req.body.what, req.body.area)
+      return { ok: true }
+    },
+  )
   app.get<ByPlayer>('/api/servers/:id/players/:uuid', async (req) => manager.player(req.params.id, req.params.uuid))
   app.post<ByPlayer & { Body: { what: (typeof asks)[number]; more?: string } }>('/api/servers/:id/players/:uuid', { schema: body({ what: { enum: asks }, more: text(0, 100) }, ['what']) }, async (req) =>
     manager.playerAct(req.params.id, req.params.uuid, req.body.what, req.body.more ?? ''),

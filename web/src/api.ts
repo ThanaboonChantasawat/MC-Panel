@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -63,6 +63,8 @@ export const api = {
   installFound: (id: string, what: 'mod' | 'datapack', project: string) => call<{ text: string }>('POST', `/api/servers/${id}/modrinth`, { what, project }),
   friendMods: (id: string) => call<FriendMod[]>('GET', `/api/servers/${id}/friends`),
   suggest: (id: string, text: string) => call<Suggestion[]>('GET', `/api/servers/${id}/suggest?text=${encodeURIComponent(text)}`),
+  land: (id: string, dim: string, since: number) => call<Land>('GET', `/api/servers/${id}/land?dim=${encodeURIComponent(dim)}&since=${since}`),
+  makeLand: (id: string, what: 'start' | 'pause' | 'resume' | 'cancel', area?: Pick<LandJob, 'dim' | 'x' | 'z' | 'radius' | 'calm' | 'off'>) => call('POST', `/api/servers/${id}/land`, { what, area }),
   health: (id: string) => call<{ health: Health | null }>('GET', `/api/servers/${id}/health`),
   players: (id: string) => call<Players>('GET', `/api/servers/${id}/players`),
   invite: (id: string, name: string) => call<{ text: string }>('POST', `/api/servers/${id}/players`, { name }),

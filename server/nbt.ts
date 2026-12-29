@@ -5,8 +5,9 @@ export type NbtMap = { [key: string]: Nbt }
 
 const LIMIT = 256 * 1024 * 1024
 
-/** Reads Minecraft's binary data files, such as level.dat and player files. Writing them is left to the game */
-export function readNbt(file: Buffer): NbtMap {
+/** Reads Minecraft's binary data files, such as level.dat and player files. Writing them is left to the game.
+ * rawLongs keeps lists of 8-byte numbers as they are in the file, which is much faster for land */
+export function readNbt(file: Buffer, rawLongs = false): NbtMap {
   const b = file[0] === 0x1f ? gunzipSync(file, { maxOutputLength: LIMIT }) : file[0] === 0x78 ? inflateSync(file, { maxOutputLength: LIMIT }) : file
   let at = 0
   const take = (n: number) => {
@@ -53,6 +54,7 @@ export function readNbt(file: Buffer): NbtMap {
         const n = b.readInt32BE(take(4))
         const size = type === 11 ? 4 : 8
         const from = take(n * size)
+        if (rawLongs && type === 12) return b.subarray(from, from + n * size)
         return Array.from({ length: n }, (_, i) => (type === 11 ? b.readInt32BE(from + i * 4) : b.readBigInt64BE(from + i * 8)))
       }
       default: throw new Error('This is not Minecraft data')

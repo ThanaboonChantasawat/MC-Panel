@@ -8,6 +8,7 @@ import { DatapacksTab } from './DatapacksTab.tsx'
 import { BackupsTab } from './BackupsTab.tsx'
 import { useConsole } from './live.ts'
 import { PlayersTab } from './PlayersTab.tsx'
+import { MapTab } from './MapTab.tsx'
 import { ModsTab } from './ModsTab.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
 
@@ -236,7 +237,7 @@ function OnNow({ server }: { server: ServerInfo }) {
 }
 
 export function ServerPage({ server, machine }: { server: ServerInfo; machine?: Machine }) {
-  const [tab, setTab] = useState<'Console' | 'Players' | 'Mods' | 'Datapacks' | 'Backups' | 'Configs' | 'Settings'>('Console')
+  const [tab, setTab] = useState<'Console' | 'Players' | 'Map' | 'Mods' | 'Datapacks' | 'Backups' | 'Configs' | 'Settings'>('Console')
   const [sure, setSure] = useState(false)
   const act = useMutation({ mutationFn: (a: Parameters<typeof api.act>[1]) => api.act(server.id, a) })
   const remove = useMutation({ mutationFn: () => api.remove(server.id) })
@@ -300,14 +301,14 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
       {status !== 'failed' && status !== 'installing' && (
         <>
           <div className="mt-5 flex gap-1 overflow-x-auto border-b-2 border-raised px-5 md:px-10">
-            {(['Console', 'Players', 'Mods', 'Datapacks', 'Backups', 'Configs', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
+            {(['Console', 'Players', 'Map', 'Mods', 'Datapacks', 'Backups', 'Configs', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
               <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={`min-h-12 px-5 font-semibold ${tab === t ? 'bg-raised' : 'text-dim'}`}>
                 {t === 'Mods' && server.type === 'paper' ? 'Plugins' : t}
               </button>
             ))}
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-5 py-6 md:px-10">
-            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : tab === 'Backups' ? <BackupsTab server={server} /> : tab === 'Players' ? <PlayersTab server={server} machine={machine} /> : tab === 'Datapacks' ? <DatapacksTab server={server} /> : tab === 'Configs' ? <ConfigsTab server={server} /> : <Settings server={server} machine={machine} />}
+            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : tab === 'Backups' ? <BackupsTab server={server} /> : tab === 'Players' ? <PlayersTab server={server} machine={machine} /> : tab === 'Map' ? <MapTab server={server} /> : tab === 'Datapacks' ? <DatapacksTab server={server} /> : tab === 'Configs' ? <ConfigsTab server={server} /> : <Settings server={server} machine={machine} />}
           </div>
         </>
       )}

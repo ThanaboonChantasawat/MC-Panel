@@ -10,6 +10,7 @@ import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './back
 import { Commands } from './commands.ts'
 import { Players } from './players.ts'
 import { healthOf } from './health.ts'
+import { LandMaker, Pictures } from './land.ts'
 import { Online } from './online.ts'
 import { Awake } from './awake.ts'
 import { Copies } from './copies.ts'
@@ -49,6 +50,7 @@ interface Entry {
   safety: Promise<void> | null
   commands: Commands
   online: Online
+  land: LandMaker
   /** The running job itself is changing mods */
   ownJob: boolean
   /** Started without any datapacks */
@@ -76,6 +78,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private packs: Datapacks
   readonly modrinth: Modrinth
   readonly copies: Copies
+  readonly pictures: Pictures
   private people: Players
   readonly awake: Awake
   private cpu = { at: 0, idle: 0, total: 0, percent: null as number | null }
@@ -87,6 +90,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     super()
     this.setMaxListeners(0)
     this.db = db
+    this.pictures = new Pictures(dataDir)
     this.runnerOptions = runnerOptions
     this.sources = new Sources(urls)
     this.java = new JavaStore(dataDir, this.sources.urls)
@@ -163,7 +167,15 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private track(row: ServerRow): Entry {
     const runner = new Runner(this.runnerOptions)
     const paper = row.type === 'paper'
-    const entry: Entry = { row, runner, commands: new Commands(runner, paper), online: new Online(runner, paper, () => this.changed(entry)), install: null, mods: null, preparing: false, job: null, safety: null, safe: false, ownJob: false }
+    const online = new Online(runner, paper, () => {
+      this.changed(entry)
+      entry.land.playersChanged()
+    })
+    const land = new LandMaker(row, runner, online, this.db, this.pictures, () => {
+      runner.say('The land is ready, so the server turns off.')
+      void this.stop(row.id).catch(() => {})
+    })
+    const entry: Entry = { row, runner, commands: new Commands(runner, paper), online, land, install: null, mods: null, preparing: false, job: null, safety: null, safe: false, ownJob: false }
     this.entries.set(row.id, entry)
     let wasRunning = false
     entry.runner.on('change', () => {
@@ -175,6 +187,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         this.db.unset(`starter:${row.id}`)
         // The order and new packs are only known to the game once it runs
         entry.online.soon(1000)
+        entry.land.ready()
         if (!entry.safe) void this.packs.sync(row, entry.runner).catch((e) => entry.runner.say(`The datapacks could not be put in order. ${messageOf(e)}`))
       }
       wasRunning = entry.runner.status === 'running'
@@ -332,6 +345,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     if (!this.closing) void this.copies.run()
     for (const entry of this.shown()) {
       const { row, runner } = entry
+      void entry.land.check()
       const { every, keep } = this.plan(row.id)
       if (!every || runner.status !== 'running' || entry.job || this.closing) continue
       const last = this.db.backups(row.id).find((b) => b.kind !== 'aside')?.made ?? ''
@@ -419,6 +433,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       throw new UserError('Some files are in use by another program. Close it and try again.', 409)
     })
     await this.backups.removeAll(id)
+    await this.pictures.forget(id)
     this.entries.delete(id)
     this.db.forget(id)
   }
@@ -724,6 +739,18 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     if (entry.online.players.some((p) => p.uuid === uuid)) throw new UserError('They must leave the server first. Their items can be put back once they are gone.', 409)
     await this.run(entry, 'Putting the items back', () => this.people.giveBack(entry.row, uuid, backup))
   }
+  async land(id: string, dim: string, since: number) {
+    const { row, land } = this.ready(id)
+    const chunky = row.type === 'vanilla' ? null : (await this.mods(id).list()).some((m) => m.on && /^chunky$/i.test(m.name))
+    return land.look(dim, since, chunky)
+  }
+  async makeLand(id: string, what: 'start' | 'pause' | 'resume' | 'cancel', input?: Parameters<LandMaker['start']>[0]) {
+    const { land } = this.ready(id)
+    if (what === 'start') {
+      if (!input) throw new UserError('Choose an area first.')
+      await land.start(input)
+    } else await land[what]()
+  }
   health(id: string) {
     const { row, runner } = this.ready(id)
     return healthOf(row, runner)
@@ -937,6 +964,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     for (const r of on) r.stop()
     await Promise.all(on.map((r) => r.ended(ms)))
     this.keepAwake = false
+    this.pictures.close()
     this.awake.set(false)
     // A copy that is still going is made again next time, so it only gets a moment
     await Promise.race([this.copies.done, new Promise((r) => setTimeout(r, 5000).unref())])

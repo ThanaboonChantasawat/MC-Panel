@@ -9,6 +9,7 @@ import { getJson } from './download.ts'
 import { UserError } from './errors.ts'
 import { readProperty, setProperty } from './files.ts'
 import { asList, asMap, asText, readNbt, type Nbt, type NbtMap } from './nbt.ts'
+import { spawnOf } from './land.ts'
 import type { Online } from './online.ts'
 import type { Runner } from './runner.ts'
 import { readSnbt } from './snbt.ts'
@@ -221,9 +222,8 @@ export class Players {
       return `gamemode ${more} ${p.name}`
     }
     if (more === 'spawn') {
-      const level = asMap(readNbt(await readFile(path.join(row.folder, await levelName(row.folder), 'level.dat'))).Data)
-      const pos = asList(asMap(level.spawn).pos).length === 3 ? asList(asMap(level.spawn).pos) : [level.SpawnX, level.SpawnY, level.SpawnZ]
-      if (!pos.every((n) => typeof n === 'number')) throw new UserError('The panel could not find where the world starts.')
+      const pos = await spawnOf(row)
+      if (!pos) throw new UserError('The panel could not find where the world starts.')
       return `execute in minecraft:overworld run tp ${p.name} ${pos.join(' ')}`
     }
     const to = online.players.find((o) => o.uuid === more)

@@ -103,7 +103,7 @@ Only move the real world in after this phase.
 - [ ] Explain crashes: read the log and crash report, say which mod is the problem, and offer a fix or undo
 - [ ] Clone a server, and save one as a template for new servers
 - [ ] Tools page: best settings, find what's slow, try mod updates in a copy, check the connection, disk space (see below)
-- [ ] Map page: pre-generate with Chunky from buttons, and watch the land fill in (see below)
+- [x] Map page: pre-generate with Chunky from buttons, and watch the land fill in (see below) (`server/land.ts`, `server/land-worker.ts`)
 - [x] Machine status (CPU, RAM, disk), TPS and online players
 - [x] Players page: who is on, invite, operator, game mode, teleport, kick, ban, items, lost items back (see below) (`server/players.ts`)
 - [x] Quick buttons (time, weather)
@@ -265,7 +265,8 @@ Every new server gets a starter set. Ticked ones are installed unless the owner 
   A non-zero entry means that chunk is saved. Read only that header, read-only, and only for files that changed
 - The map can trail behind, because new chunks reach the disk when the server saves. Use Chunky's number for progress. Some saved
   chunks at the edges are only partly made, so do not promise that every colored chunk is finished
-- Version 1: one color for "saved". Version 2: real land colors, from chunk data for new or changed regions, in a worker, cached as images
+- One color for "saved" at once, then real land colors from chunk data, drawn in a worker and kept in `data/land/`. Chunks from before 1.18
+  stay in one color. 26.4 stores blocks and `status` under other names than 1.21: look at real files when a new version comes
 - Show players and spawn. "Pause while someone is playing" and "Turn off when done" are done by the panel
 - Check free disk space before starting and pause when it runs low
 - Never offer `chunky trim` as a simple button: it deletes land. If added later, force a backup and show what will go

@@ -232,6 +232,46 @@ export interface Suggestion {
   text: string
   hint: string
 }
+/** Making land ahead of time with Chunky */
+export interface LandJob {
+  dim: string
+  x: number
+  z: number
+  radius: number
+  /** Wait while someone is playing */
+  calm: boolean
+  /** Turn the server off when it is done */
+  off: boolean
+  /** calm and space: it waits for players to leave, or for free space on the drive */
+  state: 'run' | 'pause' | 'calm' | 'space' | 'done'
+  percent: number
+  /** Time left, as Chunky tells it */
+  left: string | null
+  rate: number | null
+}
+export interface LandRegion {
+  x: number
+  z: number
+  /** One bit for each of the 1024 chunks, base64 */
+  saved: string
+  /** Changes when there is a new picture. null when there is none yet */
+  picture: number | null
+}
+export interface Land {
+  /** Send this back to get only what changed since */
+  now: number
+  dims: { id: string; name: string }[]
+  dim: string
+  regions: LandRegion[]
+  spawn: [number, number] | null
+  players: { name: string; x: number; z: number }[]
+  job: LandJob | null
+  /** Whether Chunky is there. null when this server cannot have it */
+  chunky: boolean | null
+  freeGb: number | null
+  /** Pictures still to be drawn */
+  drawing: number
+}
 export interface Health {
   /** 20 is full speed */
   tps: number

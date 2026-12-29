@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, FriendMod, LogLine, ModInfo, PackUpload, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, FriendMod, Land, LogLine, ModInfo, PackUpload, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -908,6 +908,47 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await p.client.call('PUT', at, { inviteOnly: false })
   })
 
+  test('land is made ahead, waits for players, and shows on the map', async () => {
+    const at = `/api/servers/${paper.id}/land`
+    const look = async () => (await p.client.call('GET', at)).body as Land
+    const say = (command: string) => p.client.call('POST', `/api/servers/${paper.id}/command`, { command })
+    const state = (want: string) => until(want, async () => (await look()).job?.state === want)
+    const area = { dim: 'minecraft:overworld', x: 0, z: 0, radius: 300, calm: true, off: true }
+    const regions = path.join(paper.folder, 'world', 'region')
+    mkdirSync(regions, { recursive: true })
+    const file = Buffer.alloc(8192)
+    file.writeUInt32BE((2 << 8) | 1, 33 * 4)
+    writeFileSync(path.join(regions, 'r.-1.2.mca'), file)
+    writeFileSync(path.join(regions, 'notes.txt'), 'x')
+    const map = await look()
+    assert.deepEqual(map.regions.map((r) => [r.x, r.z]), [[-1, 2]])
+    const bits = Buffer.from(map.regions[0]!.saved, 'base64')
+    assert.deepEqual([bits[4], bits.reduce((n, b) => n + (b ? 1 : 0), 0)], [2, 1])
+    await until('a picture', async () => (await look()).regions[0]!.picture)
+    const res = await fetch(`${p.client.base}${at}/picture?dim=minecraft:overworld&x=-1&z=2`, { headers: { cookie: p.client.cookie } })
+    assert.equal(Buffer.from(await res.arrayBuffer()).toString('latin1', 1, 4), 'PNG')
+    assert.notEqual((await p.client.call('GET', `${at}/picture?dim=${encodeURIComponent('../..')}&x=-1&z=2`)).status, 200)
+
+    assert.equal((await p.client.call('POST', at, { what: 'start', area })).status, 409)
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    assert.equal((await p.client.call('POST', at, { what: 'start', area: { ...area, dim: 'x; stop' } })).status, 400)
+    assert.equal((await p.client.call('POST', at, { what: 'start', area })).status, 200)
+    await until('progress', async () => (await look()).job?.percent === 14)
+    await say('join Mira')
+    await state('calm')
+    await say('leave Mira')
+    await state('run')
+    // A player cannot fake it in chat
+    await say('say [Chunky] Task finished for minecraft:overworld.')
+    await p.client.call('POST', at, { what: 'pause' })
+    assert.equal((await look()).job!.state, 'pause')
+    await p.client.call('POST', at, { what: 'resume' })
+    await say('chunky-done')
+    await p.client.waitFor(paper.id, 'stopped')
+    assert.equal((await look()).job!.state, 'done')
+  })
+
   test('the newest backup is also copied somewhere else, and checked there', async () => {
     const other = tempDir('other drive')
     const info = async () => (await p.client.call('GET', '/api/copies')).body as CopyInfo
@@ -1074,7 +1115,7 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.equal(line.kind, 'panel')
     stop.abort()
     // The one that stays follows who is online
-    await until('the listener to be removed', () => p.panel.manager.runner(paper.id).listenerCount('line') === 1)
+    await until('the listener to be removed', () => p.panel.manager.runner(paper.id).listenerCount('line') === 2)
   })
 
   test('closing the panel saves running servers, and they are still there next time', async () => {
