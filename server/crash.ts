@@ -45,7 +45,7 @@ export async function explainCrash(row: ServerRow, mods: Mods | null, modrinth: 
   for (const name of (await readdir(dir).catch(() => [])).filter((n) => n.endsWith('.txt')).sort().reverse().slice(0, 3)) {
     const s = await stat(path.join(dir, name)).catch(() => null)
     if (s && s.mtimeMs >= run.since && s.size < 8 * 1024 ** 2) {
-      report = { name, text: await readFile(path.join(dir, name), 'utf8') }
+      report = { name, text: (await readFile(path.join(dir, name), 'utf8')).replace(/\r\n/g, '\n') }
       break
     }
   }
@@ -91,8 +91,9 @@ export async function explainCrash(row: ServerRow, mods: Mods | null, modrinth: 
   const undo = db.backups(row.id).find((b) => b.kind === 'change' && (!row.lastPlayed || b.made > row.lastPlayed))
   const cause = /^Description: (.+)$/m.exec(first)?.[1]?.trim()
   const error = /^((?:[\w$]+\.)+[\w$]*(?:Exception|Error)[^\n]*)$/m.exec(first)?.[1]?.slice(0, 300)
+  const words = wants.map((w) => `${w.by} needs ${w.name}, which is not here`).join('. ')
   return {
-    problem: run.problem, during: row.state === 'ready' && /Done \(/.test(log) ? 'playing' : 'starting',
+    problem: words && /The console shows why/.test(run.problem) ? `${words}.` : run.problem, during: row.state === 'ready' && /Done \(/.test(log) ? 'playing' : 'starting',
     detail: cause ? [cause, error].filter(Boolean).join(': ') : null,
     suspects: [...suspects.values()].slice(0, 5), missing: wants, memory: heap && better !== row.maxRam ? better : null,
     undo: undo ? { id: undo.id, name: undo.name, made: undo.made } : null, report: report?.name ?? null, log: important(run.lines),

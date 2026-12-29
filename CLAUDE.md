@@ -100,9 +100,9 @@ Only move the real world in after this phase.
 ### Phase 3: Convenience
 
 - [x] Search and install mods/plugins/datapacks from Modrinth, including required dependencies (`server/modrinth.ts`, `server/addons.ts`)
-- [ ] Explain crashes: read the log and crash report, say which mod is the problem, and offer a fix or undo
-- [ ] Clone a server, and save one as a template for new servers
-- [ ] Tools page: best settings, find what's slow, try mod updates in a copy, check the connection, disk space (see below)
+- [x] Explain crashes: read the log and crash report, say which mod is the problem, and offer a fix or undo
+- [x] Clone a server, and save one as a template for new servers
+- [x] Tools page: best settings, find what's slow, try mod updates in a copy, check the connection, disk space (see below)
 - [x] Map page: pre-generate with Chunky from buttons, and watch the land fill in (see below) (`server/land.ts`, `server/land-worker.ts`)
 - [x] Machine status (CPU, RAM, disk), TPS and online players
 - [x] Players page: who is on, invite, operator, game mode, teleport, kick, ban, items, lost items back (see below) (`server/players.ts`)
