@@ -49,7 +49,7 @@ export function CrashBox({ server }: { server: ServerInfo }) {
   )
 }
 
-/** Shown when the server is on again, so a crash in the night does not go unnoticed */
+/** Shown when the server is on again, or after the panel was closed, so a crash in the night does not go unnoticed */
 export function PastCrashBox({ server }: { server: ServerInfo }) {
   const data = useQuery({ queryKey: ['crashed', server.id, server.crashed], queryFn: () => api.pastCrash(server.id), staleTime: Infinity })
   const seen = useMutation({ mutationFn: () => api.seenCrash(server.id) })
@@ -57,7 +57,7 @@ export function PastCrashBox({ server }: { server: ServerInfo }) {
   return (
     <section aria-label="Last crash" className="flex flex-col gap-3 border-l-4 border-bad bg-side p-5">
       <div className="flex flex-wrap items-center gap-4">
-        <p className="flex-[1_1_18rem]">It crashed {when(server.crashed!)} and was started again.</p>
+        <p className="flex-[1_1_18rem]">It crashed {when(server.crashed!)}{server.status === 'stopped' ? '.' : ', and is on again.'}</p>
         <Button disabled={seen.isPending} onClick={() => seen.mutate()}>OK</Button>
       </div>
       {c && <p className="text-soft wrap-anywhere">{c.problem} {c.suspects.length > 0 && `It may be ${c.suspects.map((s) => s.name).join(', ')}.`}</p>}

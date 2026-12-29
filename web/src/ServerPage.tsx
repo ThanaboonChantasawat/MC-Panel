@@ -288,7 +288,7 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
         {on && <OnNow server={server} />}
         <Problem>{act.error?.message ?? remove.error?.message ?? (status === 'stopped' ? null : server.problem)}</Problem>
         {server.problem && status === 'stopped' && <CrashBox server={server} />}
-        {server.crashed && on && <PastCrashBox server={server} />}
+        {server.crashed && (on || (status === 'stopped' && !server.problem)) && <PastCrashBox server={server} />}
         {server.problem?.includes('datapack') && server.status === 'stopped' && (server.type === 'vanilla' || server.type === 'paper') && (
           <div className="flex flex-wrap items-center gap-4">
             <Button disabled={act.isPending} onClick={() => act.mutate('safe')}>Start in safe mode</Button>

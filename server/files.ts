@@ -79,12 +79,16 @@ export async function readPort(folder: string): Promise<number | null> {
   return port > 0 && port < 65536 ? port : null
 }
 
-export function portFree(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const probe = net.createServer()
-    probe.once('error', () => resolve(false))
-    probe.listen({ port, exclusive: true }, () => probe.close(() => resolve(true)))
-  })
+export async function portFree(port: number): Promise<boolean> {
+  const free = (host: string) =>
+    new Promise<boolean>((resolve) => {
+      const probe = net.createServer()
+      // A computer without IPv6 has nothing there that could be in the way
+      probe.once('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL'))
+      probe.listen({ port, host, exclusive: true }, () => probe.close(() => resolve(true)))
+    })
+  // Windows lets one program have the IPv4 side and another the IPv6 side, so each is looked at
+  return (await free('0.0.0.0')) && (await free('::'))
 }
 
 /** Addresses other devices at home can use, most likely one first */

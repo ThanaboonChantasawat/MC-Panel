@@ -263,10 +263,13 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     runner.say('Starting it again in a moment.')
     const started = runner.startedAt
     await new Promise((r) => setTimeout(r, this.runnerOptions.reviveMs ?? REVIVE_MS).unref())
+    // A backup that was cut off by the crash may still be tidying up
+    await entry.job?.done.catch(() => {})
     // The owner may have started, moved or changed it in the meantime
-    if (this.closing || runner.alive || entry.preparing || entry.job || runner.startedAt !== started || row.state !== 'ready' || this.db.get(`revive:${row.id}`) === '0') return
-    await this.start(row.id)
-    if (!(await this.settled(entry, 15 * 60_000)) && !this.closing && !runner.alive) this.emit('crashed', { name: row.name, problem: runner.problem ?? 'It did not start.', again: false, often: false })
+    if (this.closing || runner.alive || entry.preparing || runner.startedAt !== started || row.state !== 'ready' || this.db.get(`revive:${row.id}`) === '0') return
+    const failed = await this.start(row.id).then(() => null, messageOf)
+    if (failed) runner.say(`It could not be started again. ${failed}`)
+    if (failed || (!(await this.settled(entry, 15 * 60_000)) && !this.closing && !runner.alive)) this.emit('crashed', { name: row.name, problem: `It did not start again. ${failed ?? runner.problem ?? ''}`.trim(), again: false, often: false })
   }
   pastCrash(id: string): PastCrash | null {
     this.entry(id)
