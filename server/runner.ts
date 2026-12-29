@@ -107,13 +107,9 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   /** Common reasons a server does not start, in plain words */
   private explain(): string | null {
     const lines = this.lines.filter((l) => l.n > this.before)
-    // Forge writes: Mod §ewaystones§r requires §6balm§r §o7.3.28 or above§r
-    const needs = lines.flatMap(({ text }) => {
-      const m = /\bMod (\S+) requires (\S+)\s*(.*)$/.exec(text.replace(/§./g, ''))
-      return m ? [`${m[1]} needs ${m[2]}${m[3] ? ` (${m[3].trim()})` : ''}`] : []
-    })
-    if (needs.length) return `Some mods are missing something they need: ${[...new Set(needs)].slice(0, 8).join(', ')}. Add it under Mods, or turn off the mod that needs it.`
     const text = lines.map((l) => l.text).join('\n')
+    const mods = explainMods(text)
+    if (mods) return mods
     const broken = [...new Set([...text.matchAll(/Failed to create mod instance\. ModID: ([^\s,]+)/g)].map((m) => m[1]))].join(', ')
     if (broken && /for invalid dist DEDICATED_SERVER/.test(text)) return `This mod works only in the players’ own game, not on a server: ${broken}. Turn it off under Mods.`
     if (broken) return `This mod could not be loaded: ${broken}. Turn it off under Mods, or try another version of it.`
@@ -165,4 +161,35 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
       this.once('ended', done)
     })
   }
+}
+
+/**
+ * Says which mods Forge could not match up. It writes, for example:
+ *   Mod §ewaystones§r requires §6balm§r §o7.3.28 or above§r
+ *   §7Currently, §6balm§r§7 is §o§nnot installed
+ *   Mod File waystones.jar needs language provider javafml:51 or above to load
+ */
+export function explainMods(log: string): string | null {
+  const text = log.replace(/§./g, '')
+  const have = new Map([...text.matchAll(/Currently, (\S+) is ([^\n,]+)/g)].map((m) => [m[1]!, m[2]!.trim()]))
+  const wrong = new Set([...text.matchAll(/Mod File (.+?) needs language provider/g)].map((m) => m[1]!))
+  const loader = new Set<string>()
+  const needs = new Set<string>()
+  for (const [, mod, other, range] of text.matchAll(/\bMod (\S+) requires (\S+)[ \t]*([^\r\n]*)/g)) {
+    // A comma ends each entry but the last where Forge lists them all
+    const wants = range!.trim().replace(/,$/, '')
+    const now = have.get(other!)
+    if (other === 'minecraft') wrong.add(mod!)
+    else if (other === 'forge' || other === 'neoforge') loader.add(`${mod} needs ${other === 'forge' ? 'Forge' : 'NeoForge'} ${wants}`.trim())
+    else needs.add(`${mod} needs ${other}${wants && ` (${wants})`}${now && now !== 'not installed' ? `, but ${now} is here` : ''}`)
+  }
+  const some = (set: Set<string>, between: string) => [...set].slice(0, 8).join(between) + (set.size > 8 ? ` and ${set.size - 8} more` : '')
+  const parts: string[] = []
+  if (wrong.size) {
+    const game = have.get('minecraft')
+    parts.push(`Made for another Minecraft version: ${some(wrong, ', ')}. Get the version for ${game ? `Minecraft ${game}` : 'this server'}, or turn it off under Mods.`)
+  }
+  if (loader.size) parts.push(`${some(loader, '; ')}. This server has ${have.get('forge') ?? have.get('neoforge') ?? 'another version'}. Get another version of the mod, or turn it off under Mods.`)
+  if (needs.size) parts.push(`Some mods need another mod: ${some(needs, '; ')}. Add or update it under Mods, or turn off the mod that needs it.`)
+  return parts.join(' ') || null
 }

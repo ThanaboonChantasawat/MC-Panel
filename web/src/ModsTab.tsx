@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import type { ServerInfo } from '../../shared/types.ts'
+import { MAX_MOD_BYTES, type ServerInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { Button, Problem } from './ui.tsx'
 
@@ -43,6 +43,9 @@ export function ModsTab({ server }: { server: ServerInfo }) {
       const change = (next: Partial<Upload>) => setUploads((now) => now.map((u) => (u.key === up.key ? { ...u, ...next } : u)))
       // One at a time, so two versions of the same mod dropped together are noticed
       line.current = line.current.then(async () => {
+        // Said before sending, so a big Server Pack is not uploaded only to be refused
+        if (/\.zip$/i.test(file.name)) return change({ state: 'failed', text: 'This is a .zip. Only .jar files can be added here for now.' })
+        if (file.size > MAX_MOD_BYTES) return change({ state: 'failed', text: `This file is larger than ${MAX_MOD_BYTES / 1024 ** 2} MB, so it was not added.` })
         change({ state: 'sending', text: 'Sending' })
         try {
           const r = await api.addMod(server.id, file, (percent) => change({ percent, text: percent < 100 ? `${percent}%` : 'Checking' }))

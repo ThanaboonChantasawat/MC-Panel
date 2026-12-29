@@ -55,6 +55,8 @@ export interface NewServer {
   eula: boolean
 }
 
+export const MAX_MOD_BYTES = 512 * 1024 * 1024
+
 export interface ModInfo {
   /** The name on disk, which ends in .disabled while the mod is off */
   file: string

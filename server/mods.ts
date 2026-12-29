@@ -4,11 +4,10 @@ import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { ModAdded, ModInfo, ServerType } from '../shared/types.ts'
+import { MAX_MOD_BYTES, type ModAdded, type ModInfo, type ServerType } from '../shared/types.ts'
 import { UserError } from './errors.ts'
 import { readZipTexts } from './zip.ts'
 
-export const MAX_MOD_BYTES = 512 * 1024 * 1024
 const OFF = '.disabled'
 
 type Kind = 'forge' | 'neoforge' | 'fabric' | 'quilt' | 'plugin'

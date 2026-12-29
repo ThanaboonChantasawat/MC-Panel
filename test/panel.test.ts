@@ -9,7 +9,7 @@ import { buildApp } from '../server/app.ts'
 import { UserError } from '../server/errors.ts'
 import { encodeProperty, folderName } from '../server/files.ts'
 import { Mods } from '../server/mods.ts'
-import { Runner } from '../server/runner.ts'
+import { explainMods, Runner } from '../server/runner.ts'
 import { compareVersions, guessJava } from '../server/sources.ts'
 import { canRun, fakeJar, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
 
@@ -159,7 +159,15 @@ describe('mods', { skip: !canRun && 'needs a JDK' }, () => {
     const r = new Runner()
     r.say('\tMod §ewaystones§r requires §6balm§r §o7.3.28 or above§r', 'out')
     r.say('\tFailure message: Mod waystones requires balm 7.3.28 or above', 'out')
-    assert.match((r as any).explain(), /need: waystones needs balm \(7\.3\.28 or above\)\. Add/)
+    assert.match((r as any).explain(), /need another mod: waystones needs balm \(7\.3\.28 or above\)\. Add/)
+    // Copied from Forge 1.21.1 and 1.20.1
+    const other = explainMods('\tMod §ebalm§r requires §6minecraft§r §o1.20 or above, and below 1.21§r\n§7Currently, §6minecraft§r§7 is §o1.21.1,\n\tMod §ecreate§r requires §6minecraft§r §o1.20.1§r\n§7Currently, §6minecraft§r§7 is §o1.21.1')
+    assert.equal(other, 'Made for another Minecraft version: balm, create. Get the version for Minecraft 1.21.1, or turn it off under Mods.')
+    assert.match(explainMods('\tMod File waystones-forge-1.21.1-21.1.48.jar needs language provider javafml:51 or above to load')!, /another Minecraft version: waystones-forge-1\.21\.1-21\.1\.48\.jar\./)
+    // Same shape, with a mod or loader that is there but too old
+    assert.match(explainMods('Mod a requires b 2 or above\nCurrently, b is 1.0')!, /a needs b \(2 or above\), but 1\.0 is here\. Add or update/)
+    assert.match(explainMods('Mod a requires forge 47.5 or above\nCurrently, forge is 47.4.32')!, /a needs Forge 47\.5 or above\. This server has 47\.4\.32/)
+    assert.equal(explainMods('all fine'), null)
     const c = new Runner()
     c.say('[x/ERROR]: Failed to create mod instance. ModID: oculus, class net.irisshaders.iris.Iris', 'out')
     assert.match((c as any).explain(), /could not be loaded: oculus/)
