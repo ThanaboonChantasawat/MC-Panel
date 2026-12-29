@@ -1,0 +1,38 @@
+{
+  "name": "mc-panel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.ts",
+    "dev:server": "node --disable-warning=ExperimentalWarning --watch server/index.ts",
+    "dev:web": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-reporter=spec test/*.test.ts"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10"
+  },
+  "devDependencies": {
+    "@fontsource/chakra-petch": "^6.0.1",
+    "@fontsource/ibm-plex-mono": "^6.0.1",
+    "@fontsource/ibm-plex-sans": "^6.0.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.109.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

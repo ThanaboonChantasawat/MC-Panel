@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tools</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#F7D774}a:hover{color:#FFE9A3}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid #7FE0D4;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #1B1D22; color: #F1F3F5; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.5; display: flex; flex-wrap: wrap">
+<main style="flex: 3 1 560px; min-width: 0; box-sizing: border-box; padding: 24px 40px 36px; display: flex; flex-direction: column; gap: 20px">
+<div><a href="Main.dc.html" style="display: inline-flex; align-items: center; min-height: 44px">Back to Modpack night</a><h1 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 40px; line-height: 1.15">Best settings</h1><p style="margin: 6px 0 0; color: #D5DAE1">Good starting points for this laptop and NeoForge 1.21.1. How will you play?</p><p style="margin: 6px 0 0; color: #D5DAE1">Making land ahead helps chunk loading the most. Do that on the <a href="Map.dc.html">Map page</a>.</p></div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px">
+<sc-for list="{{ plans }}" as="p" hint-placeholder-count="3"><button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="text-align: left; border: 0; background: {{ p.bg }}; color: {{ p.fg }}; padding: 14px 18px; min-height: 88px"><strong style="display: block; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 21px; line-height: 1.3">{{ p.name }}</strong><span style="font-size: 15px">{{ p.why }}</span></button></sc-for>
+</div>
+
+<div>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="7">
+<label style="display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: center; min-height: 64px; padding: 6px 0; box-sizing: border-box; border-bottom: 1px solid #2C3038">
+<input type="checkbox" checked="{{ r.on }}" disabled="{{ r.same }}" onChange="{{ r.flip }}" style="width: 22px; height: 22px; margin: 0; flex: none; accent-color: #F7D774">
+<span style="flex: 1 1 260px; min-width: 0"><span style="font-weight: 600">{{ r.name }}</span><span style="display: block; color: #B4BBC6; font-size: 15px">{{ r.why }}</span></span>
+<span style="flex: none; width: 210px; text-align: right"><span style="color: #B4BBC6">{{ r.from }}</span><strong style="font-weight: 600; color: {{ r.c }}">{{ r.to }}</strong></span>
+</label>
+</sc-for>
+</div>
+
+<div style="margin-top: auto; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between"><p aria-live="polite" style="margin: 0; flex: 1 1 280px; color: #D5DAE1">{{note}}</p><button type="button" onClick="{{ apply }}" disabled="{{ none }}" style="border: 0; background: {{applyBg}}; color: {{applyFg}}; min-height: 60px; padding: 0 28px; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px">{{applyLabel}}</button></div>
+</main>
+
+<aside aria-label="More tools" style="flex: 1 1 400px; min-width: 0; box-sizing: border-box; background: #14161A; padding: 36px 32px; display: flex; flex-direction: column; gap: 28px">
+<h2 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 28px; line-height: 1.2">Tools</h2>
+<sc-for list="{{ tools }}" as="t" hint-placeholder-count="4">
+<section style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid #2C3038; padding-top: 20px">
+<div style="display: flex; gap: 16px; align-items: center; justify-content: space-between"><h3 style="margin: 0; font-size: 18px; font-weight: 600">{{ t.name }}</h3><button type="button" onClick="{{ t.run }}" style="flex: none; border: 0; background: #2C3038; color: #F1F3F5; min-height: 44px; padding: 0 18px; font-weight: 600">{{ t.button }}</button></div>
+<p style="margin: 0; color: #B4BBC6">{{ t.about }}</p>
+<sc-if value="{{ t.open }}" hint-placeholder-val="{{ false }}"><div style="background: #1B1D22; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px">
+<sc-for list="{{ t.result }}" as="x" hint-placeholder-count="3"><div style="display: flex; gap: 16px; justify-content: space-between"><span>{{ x.a }}</span><strong style="flex: none; font-weight: 600; color: {{ x.c }}">{{ x.b }}</strong></div></sc-for>
+</div></sc-if>
+</section>
+</sc-for>
+</aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+const NOW = { mem: '6 GB', view: '10', sim: '10', comp: '256', white: 'Off', fly: 'Off', mods: 'Not installed' };
+const ITEMS = [
+  ['mem', 'Memory', 'Enough for the mods, with room left for Windows'],
+  ['view', 'View distance', 'How far you see. The biggest effect on chunk loading'],
+  ['sim', 'Simulation distance', 'How far mobs and machines run. Lower saves the processor'],
+  ['comp', 'Network compression', 'Not worth the work at home, needed over the internet'],
+  ['white', 'Only invited players', 'Keeps strangers out when the server is on the internet'],
+  ['fly', 'Allow flying', 'Stops jetpacks from getting players kicked'],
+  ['mods', 'Starter mods', 'Adds any that are missing: Lithium, FerriteCore, spark, Chunky'],
+];
+const PLANS = [
+  { name: 'At home', why: 'Same house, wired network', v: { mem: '6 GB', view: '14', sim: '8', comp: 'Off', white: 'Off', fly: 'On', mods: 'Install' } },
+  { name: 'Friends online', why: 'They join over the internet', v: { mem: '6 GB', view: '10', sim: '6', comp: '256', white: 'On', fly: 'On', mods: 'Install' } },
+  { name: 'Heavy modpack', why: '150 mods or more', v: { mem: '8 GB', view: '8', sim: '5', comp: '256', white: 'Off', fly: 'On', mods: 'Install' } },
+];
+const G = '#7FE0D4', Y = '#F7D774', W = '#F1F3F5';
+const TOOLS = [
+  { name: "Find what's slow", button: 'Check', about: 'Watches the server for 30 seconds while you play, using spark.', result: [['Processor', 'Fine', G], ['Memory', 'Nearly full', Y], ['Disk', 'Fine', G], ['Try first', 'Give it 8 GB', W]] },
+  { name: 'Try mod updates safely', button: 'Try in a copy', about: 'Updates a copy of the server and starts it. The real one changes only if you say so.', result: [['Updates found', '3', W], ['Copy started', 'Yes', G], ['Errors in the log', 'None', G]] },
+  { name: 'Check the connection', button: 'Check', about: 'Looks for the usual reasons a friend or your PC cannot join.', result: [['Server is listening', 'Yes', G], ['Windows Firewall', 'Allowed', G], ['Laptop network', 'Wi-Fi, use a cable', Y]] },
+  { name: 'Disk space', button: 'Show', about: 'What is using space, and what is safe to remove.', result: [['Worlds', '6.1 GB', W], ['Backups', '11.4 GB', W], ['Trash', '3.8 GB', Y]] },
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { plan: 0, now: NOW, skip: {}, open: -1, done: false }; }
+  renderVals() {
+    const s = this.state, want = PLANS[s.plan].v;
+    const rows = ITEMS.map(([k, name, why]) => {
+      const same = s.now[k] === want[k], on = !same && !s.skip[k];
+      return { k, name, why, same, on, from: same ? '' : s.now[k] + ' to ', to: same ? 'Already ' + want[k].toLowerCase().replace('gb', 'GB') : want[k], c: same ? '#B4BBC6' : on ? Y : W, flip: () => this.setState({ done: false, skip: { ...s.skip, [k]: !s.skip[k] } }) };
+    });
+    const n = rows.filter((r) => r.on).length;
+    return {
+      plans: PLANS.map((p, i) => ({ ...p, on: i === s.plan, bg: i === s.plan ? Y : '#2C3038', fg: i === s.plan ? '#1B1D22' : W, pick: () => this.setState({ plan: i, skip: {}, done: false }) })),
+      rows, none: n === 0,
+      note: s.done ? 'Applied. Start the server, then use "Find what\'s slow" to see if it helped.' : n ? 'A backup is made first, so you can undo everything at once.' : 'Nothing to change.',
+      applyLabel: n ? 'Apply ' + n + (n === 1 ? ' change' : ' changes') : 'Up to date', applyBg: n ? Y : '#3A404A', applyFg: n ? '#1B1D22' : '#C3C9D2',
+      apply: () => { if (n) this.setState({ done: true, now: { ...s.now, ...Object.fromEntries(rows.filter((r) => r.on).map((r) => [r.k, want[r.k]])) } }); },
+      tools: TOOLS.map((t, i) => ({ name: t.name, about: t.about, open: s.open === i, button: s.open === i ? 'Hide' : t.button, result: t.result.map(([a, b, c]) => ({ a, b, c })), run: () => this.setState({ open: s.open === i ? -1 : i }) })),
+    };
+  }
+}
+</script>
+</body>
+</html>

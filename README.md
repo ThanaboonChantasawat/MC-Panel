@@ -1,15 +1,34 @@
-# Mc-Panel
+# MC-Panel
 
-A personal, self-hosted web panel for managing my own Minecraft
-server on my home network.
+A website for your own Minecraft servers. It runs on the laptop that hosts them, and you use it from any device at home.
 
-**Status:** planning / early development
+**Now (Phase 1):** make Paper, Vanilla and Fabric servers, get the right Java automatically, start, stop, restart, live console, memory settings.
+The plan for the rest is in [CLAUDE.md](CLAUDE.md).
 
-## Planned features
-- Create, start and stop servers (Vanilla, Paper, Fabric, Forge, NeoForge)
-- Live console
-- Backups and restore
-- Search and install mods and modpacks from CurseForge and Modrinth
+## Start it on Windows
 
-Mods that don't allow third-party downloads will link to their
-CurseForge page instead.
+1. Install the LTS version of [Node.js](https://nodejs.org) on the laptop.
+2. Double-click `start.bat`. The first time takes a few minutes.
+3. The setup page opens. Choose a password and a folder for the servers, such as `D:\minecraft`.
+4. On your PC or phone, open the address shown in the window, such as `http://192.168.1.50:3000`.
+
+If Windows Firewall asks, allow **Node.js** and **Java** on **private** networks.
+
+## Close it
+
+Press `Ctrl+C` in the window, then wait until it says it is done. Closing the window with X gives servers only a few seconds to save.
+
+## Keep it safe
+
+- Do not open port 3000 on your router. This website is for your home network only.
+- Backups come in Phase 2. Until then, use test worlds, not the one you care about.
+- The panel's password and Java are in `data/`, which is never uploaded to GitHub.
+
+## For developers
+
+```
+npm install
+npm run dev:server   # panel on port 3000
+npm run dev:web      # website with live reload on port 5173
+npm test             # the server tests need a JDK on Linux or macOS
+```

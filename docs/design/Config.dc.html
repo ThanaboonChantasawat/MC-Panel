@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings and configs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#F7D774}a:hover{color:#FFE9A3}
+button,input,select{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #7FE0D4;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #1B1D22; color: #F1F3F5; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.5">
+<header style="padding: 24px 40px; display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: end; justify-content: space-between">
+<div><a href="Main.dc.html" style="display: inline-flex; align-items: center; min-height: 44px">Back to Modpack night</a><h1 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 40px; line-height: 1.15">Settings and configs</h1></div>
+<div style="flex: 0 1 380px"><label for="q" style="font-weight: 600">Search every file</label><input id="q" type="search" value="{{ q }}" onChange="{{ setQ }}" placeholder="Try speed, chunk or pvp" style="display: block; width: 100%; box-sizing: border-box; min-height: 48px; margin-top: 6px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 14px"></div>
+</header>
+
+<div style="flex: 1; display: flex; flex-wrap: wrap; border-top: 2px solid #2C3038">
+<nav aria-label="Config files" style="flex: 1 1 280px; max-width: 100%; box-sizing: border-box; background: #14161A; padding: 20px 16px; display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{ files }}" as="f" hint-placeholder-count="5">
+<sc-if value="{{ f.head }}" hint-placeholder-val="{{ false }}"><h2 style="margin: 14px 12px 6px; font-size: 16px; font-weight: 600; color: #B4BBC6">{{ f.head }}</h2></sc-if>
+<button type="button" onClick="{{ f.pick }}" aria-pressed="{{ f.on }}" style="text-align: left; border: 0; background: {{ f.bg }}; color: #F1F3F5; padding: 8px 12px; min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px"><span style="min-width: 0"><strong style="font-weight: 600; display: block">{{ f.name }}</strong><span style="color: #B4BBC6; font-size: 14px; overflow-wrap: anywhere">{{ f.path }}</span></span><span style="flex: none; color: #F7D774; font-size: 14px; font-weight: 600">{{ f.badge }}</span></button>
+</sc-for>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; padding: 24px 40px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between">
+<div><h2 style="margin: 0; font-size: 24px; font-weight: 600">{{title}}</h2><p style="margin: 2px 0 0; color: #B4BBC6">{{sub}}</p></div>
+<sc-if value="{{ canSwitch }}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 4px"><button type="button" onClick="{{ showForm }}" aria-pressed="{{ isForm }}" style="border: 0; background: {{formBg}}; color: {{formFg}}; min-height: 44px; padding: 0 20px; font-weight: 600">Form</button><button type="button" onClick="{{ showText }}" aria-pressed="{{ isText }}" style="border: 0; background: {{textBg}}; color: {{textFg}}; min-height: 44px; padding: 0 20px; font-weight: 600">Text</button></div></sc-if>
+</div>
+
+<sc-if value="{{ isForm }}" hint-placeholder-val="{{ true }}">
+<div style="flex: 1">
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="7">
+<div style="display: flex; flex-wrap: wrap; gap: 6px 32px; align-items: center; min-height: 72px; padding: 8px 0; box-sizing: border-box; border-bottom: 1px solid #2C3038">
+<label for="{{ r.id }}" style="flex: 1 1 300px; min-width: 0"><span style="font-weight: 600; color: {{ r.fg }}">{{ r.label }}</span><span style="display: block; color: #B4BBC6; font-size: 15px">{{ r.help }}</span></label>
+<span style="flex: none; width: 124px; text-align: right"><sc-if value="{{ r.changed }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ r.reset }}" aria-label="{{ r.undoAria }}" style="border: 0; background: transparent; color: #F7D774; min-height: 44px; padding: 0">{{ r.was }}</button></sc-if><sc-if value="{{ r.same }}" hint-placeholder-val="{{ true }}"><span style="font-size: 14px; color: {{ r.whenFg }}">{{ r.when }}</span></sc-if></span>
+<div style="flex: none; width: 200px">
+<sc-if value="{{ r.isBool }}" hint-placeholder-val="{{ false }}"><button type="button" id="{{ r.id }}" onClick="{{ r.flip }}" aria-pressed="{{ r.v }}" style="width: 72px; min-height: 44px; border: 0; font-weight: 600; background: {{ r.bg }}; color: {{ r.tx }}">{{ r.onOff }}</button></sc-if>
+<sc-if value="{{ r.isNum }}" hint-placeholder-val="{{ false }}"><input id="{{ r.id }}" type="number" min="{{ r.min }}" max="{{ r.max }}" value="{{ r.v }}" onChange="{{ r.set }}" style="width: 100%; box-sizing: border-box; min-height: 44px; border: 2px solid {{ r.edge }}; background: #101216; color: #F1F3F5; padding: 0 12px"></sc-if>
+<sc-if value="{{ r.isText }}" hint-placeholder-val="{{ false }}"><input id="{{ r.id }}" value="{{ r.v }}" onChange="{{ r.set }}" style="width: 100%; box-sizing: border-box; min-height: 44px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 12px"></sc-if>
+<sc-if value="{{ r.isPick }}" hint-placeholder-val="{{ false }}"><select id="{{ r.id }}" value="{{ r.v }}" onChange="{{ r.set }}" style="width: 100%; min-height: 44px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 12px"><sc-for list="{{ r.opts }}" as="o" hint-placeholder-count="3"><option value="{{ o }}">{{ o }}</option></sc-for></select></sc-if>
+</div>
+</div>
+</sc-for>
+<sc-if value="{{ none }}" hint-placeholder-val="{{ false }}"><p style="color: #D5DAE1">Nothing matches that search. Try a shorter word.</p></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ isText }}" hint-placeholder-val="{{ false }}">
+<div style="flex: 1; background: #101216; padding: 20px; box-sizing: border-box; min-height: 420px; font-family: 'IBM Plex Mono', monospace; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere">
+<sc-for list="{{ lines }}" as="l" hint-placeholder-count="10"><div style="white-space: pre-wrap; min-height: 24px; color: {{ l.c }}">{{ l.t }}</div></sc-for>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; justify-content: space-between; min-height: 60px">
+<p aria-live="polite" style="margin: 0; flex: 1 1 320px; color: #D5DAE1">{{status}}</p>
+<div style="display: flex; gap: 8px"><button type="button" onClick="{{ undoAll }}" disabled="{{ clean }}" style="border: 0; background: #2C3038; color: {{undoFg}}; min-height: 52px; padding: 0 22px; font-weight: 600">Undo all</button><button type="button" onClick="{{ save }}" disabled="{{ clean }}" style="border: 0; background: {{saveBg}}; color: {{saveFg}}; min-height: 52px; padding: 0 32px; font-weight: 600">Save</button></div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1120}}'>
+// Sample data. Field: key, label, help, value, then [min, max] for numbers or a list of choices.
+const FILES = [
+  { name: 'Server', path: 'server.properties', kind: 'props', head: '', sub: 'The main Minecraft settings', fields: [
+    ['max-players', 'Most players at once', '', 20, [1, 100]],
+    ['difficulty', 'Difficulty', '', 'normal', ['peaceful', 'easy', 'normal', 'hard']],
+    ['pvp', 'Players can hurt each other', '', true],
+    ['white-list', 'Only invited players can join', 'Turn on if friends join from outside', false],
+    ['view-distance', 'View distance', 'In chunks. Lower this first if chunks load slowly', 10, [3, 32]],
+    ['simulation-distance', 'Simulation distance', 'How far mobs and machines keep running', 10, [3, 32]],
+    ['allow-flight', 'Allow flying', 'Turn on for modpacks with jetpacks, or players get kicked', false],
+    ['spawn-protection', 'Protected blocks around spawn', 'Only operators can build there. 0 turns it off', 16, [0, 1000]],
+    ['network-compression-threshold', 'Network compression', 'Use -1 when only playing on the same machine', 256, [-1, 65535]],
+    ['sync-chunk-writes', 'Safest world saving', 'Off is faster, but a power cut can damage the world', true],
+  ] },
+  { name: 'Create', path: 'config/create-server.toml', kind: 'toml', head: 'Mods', sub: 'Descriptions and limits come from the file itself', section: 'kinetics', fields: [
+    ['disableStress', 'Disable stress', 'Machines never overload', false],
+    ['maxBeltLength', 'Max belt length', '5 or more', 20, [5, 10000]],
+    ['maxRotationSpeed', 'Max rotation speed', '64 or more', 256, [64, 10000]],
+  ] },
+  { name: 'Chunky', path: 'config/chunky/config.json', kind: 'json', head: '', sub: 'Labels are made from the names in the file', fields: [
+    ['continueOnRestart', 'Continue on restart', '', false],
+    ['silent', 'Silent', '', false],
+    ['updateInterval', 'Update interval', '', 1, [1, 3600]],
+  ] },
+  { name: 'LuckPerms', path: 'config/luckperms/luckperms.conf', kind: 'raw', head: '', sub: 'This format has no form, so edit it as text', text: ['# The name of this server', 'server = "global"', '', '# Where data is stored', 'storage-method = "h2"'] },
+];
+// Settings this NeoForge 1.21.1 server can change without a restart
+const LIVE = ['difficulty', 'white-list'];
+const when = (f, k) => (LIVE.includes(k) ? 'Applies now' : f.kind === 'toml' ? 'May apply now' : 'Needs restart');
+const start = () => FILES.map((f) => Object.fromEntries((f.fields || []).map((x) => [x[0], x[3]])));
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { at: 0, view: 'form', q: '', vals: start(), saved: start(), note: false }; }
+  put(i, k, v) { this.setState((s) => ({ note: false, vals: s.vals.map((o, j) => (j === i ? { ...o, [k]: v } : o)) })); }
+  after() {
+    const s = this.state, kinds = [];
+    FILES.forEach((f, i) => Object.keys(s.vals[i]).forEach((k) => { if (String(s.vals[i][k]) !== String(s.saved[i][k])) kinds.push(when(f, k)); }));
+    const wait = kinds.filter((x) => x === 'Needs restart').length;
+    return wait ? 'Saved. ' + wait + (wait === 1 ? ' setting waits' : ' settings wait') + ' for the next restart.' : kinds.includes('May apply now') ? 'Saved. If nothing changes in the game, restart the server.' : 'Saved and already in use.';
+  }
+  renderVals() {
+    const s = this.state, q = s.q.trim().toLowerCase(), f = FILES[s.at], raw = f.kind === 'raw' && !q;
+    const isForm = !raw && (s.view === 'form' || !!q);
+    const count = (i) => Object.keys(s.vals[i]).filter((k) => String(s.vals[i][k]) !== String(s.saved[i][k])).length;
+    const total = FILES.reduce((n, _, i) => n + count(i), 0);
+    const src = q ? FILES.flatMap((x, i) => (x.fields || []).filter((y) => (y[0] + ' ' + y[1] + ' ' + y[2] + ' ' + x.name).toLowerCase().includes(q)).map((y) => [i, y])) : (f.fields || []).map((y) => [s.at, y]);
+    const rows = src.map(([i, [k, label, help, d, extra]]) => {
+      const v = s.vals[i][k], old = s.saved[i][k], changed = String(v) !== String(old), num = typeof d === 'number';
+      const bad = num && (v === '' || +v < extra[0] || +v > extra[1]);
+      return { id: 'f' + i + '-' + k, label, help: bad ? 'Use a number from ' + extra[0] + ' to ' + extra[1] : [q ? FILES[i].name : '', help].filter(Boolean).join('. ') || k,
+        v, changed, same: !changed, when: when(FILES[i], k), whenFg: when(FILES[i], k) === 'Applies now' ? '#7FE0D4' : '#B4BBC6', fg: changed ? '#F7D774' : '#F1F3F5', edge: bad ? '#FFB4A8' : '#59616E',
+        was: 'Undo, was ' + (old === true ? 'on' : old === false ? 'off' : old), undoAria: 'Undo change to ' + label, reset: () => this.put(i, k, old),
+        isBool: typeof d === 'boolean', isNum: num, isPick: typeof d === 'string' && !!extra, isText: typeof d === 'string' && !extra,
+        min: num ? extra[0] : 0, max: num ? extra[1] : 0, opts: num ? [] : extra || [],
+        onOff: v ? 'On' : 'Off', bg: v ? '#7FE0D4' : '#2C3038', tx: v ? '#0E2B2A' : '#F1F3F5',
+        flip: () => this.put(i, k, !v), set: (e) => this.put(i, k, e.target.value) };
+    });
+    const c = '#8FA3B5', w = '#F1F3F5', y = '#F7D774', lines = [];
+    if (f.kind === 'raw') f.text.forEach((t) => lines.push({ t, c: t[0] === '#' ? c : w }));
+    else {
+      const vals = s.vals[s.at], hue = (k) => (String(vals[k]) !== String(s.saved[s.at][k]) ? y : w);
+      if (f.kind === 'json') lines.push({ t: '{', c: w });
+      if (f.section) lines.push({ t: '[' + f.section + ']', c: w });
+      f.fields.forEach(([k, , help, , ex], n) => {
+        if (f.kind === 'toml') { lines.push({ t: '    #' + help, c }); if (ex) lines.push({ t: '    #Range: > ' + ex[0], c }); }
+        lines.push({ t: f.kind === 'json' ? '  "' + k + '": ' + vals[k] + (n < f.fields.length - 1 ? ',' : '') : f.kind === 'toml' ? '    ' + k + ' = ' + vals[k] : k + '=' + vals[k], c: hue(k) });
+      });
+      if (f.kind === 'json') lines.push({ t: '}', c: w });
+    }
+    const broken = FILES.some((x, i) => (x.fields || []).some(([k, , , d, ex]) => typeof d === 'number' && (s.vals[i][k] === '' || +s.vals[i][k] < ex[0] || +s.vals[i][k] > ex[1])));
+    const clean = total === 0, off = clean || broken, form = isForm;
+    return {
+      q: s.q, setQ: (e) => this.setState({ q: e.target.value }), rows, none: isForm && rows.length === 0, lines,
+      files: FILES.map((x, i) => ({ name: x.name, path: x.path, head: x.head, on: i === s.at && !q, bg: i === s.at && !q ? '#2C3038' : 'transparent', badge: count(i) ? count(i) + ' changed' : '', pick: () => this.setState({ at: i, q: '' }) })),
+      title: q ? 'Results' : f.name, sub: q ? rows.length + ' settings found' : f.sub, canSwitch: !q && f.kind !== 'raw',
+      isForm, isText: !isForm, showForm: () => this.setState({ view: 'form' }), showText: () => this.setState({ view: 'text' }),
+      formBg: form ? '#2C3038' : 'transparent', formFg: form ? '#F1F3F5' : '#B4BBC6', textBg: form ? 'transparent' : '#2C3038', textFg: form ? '#B4BBC6' : '#F1F3F5',
+      clean: off && clean, status: broken ? 'Fix the highlighted number before saving.' : !clean ? total + (total === 1 ? ' change' : ' changes') + ' not saved. The old files are kept so you can undo later.' : s.note ? s.note : 'No changes yet.',
+      undoFg: clean ? '#949CA9' : '#F1F3F5', saveBg: off ? '#3A404A' : '#F7D774', saveFg: off ? '#C3C9D2' : '#1B1D22',
+      undoAll: () => this.setState({ vals: s.saved, note: false }), save: () => { if (!off) this.setState({ saved: s.vals, note: this.after() }); },
+    };
+  }
+}
+</script>
+</body>
+</html>

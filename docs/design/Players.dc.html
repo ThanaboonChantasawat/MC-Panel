@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Players</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#F7D774}a:hover{color:#FFE9A3}
+button,input{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #7FE0D4;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #1B1D22; color: #F1F3F5; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.5; display: flex; flex-wrap: wrap">
+<nav aria-label="Players" style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; background: #14161A; padding: 24px 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="padding: 0 8px"><a href="Main.dc.html" style="display: inline-flex; align-items: center; min-height: 44px">Back to Modpack night</a><h1 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 40px; line-height: 1.15">Players</h1></div>
+<div style="display: flex; gap: 4px"><sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3"><button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="flex: 1; border: 0; background: {{ t.bg }}; color: {{ t.fg }}; min-height: 44px; padding: 0 6px; font-weight: 600">{{ t.name }}</button></sc-for></div>
+<div style="display: flex; flex-direction: column; gap: 4px">
+<sc-for list="{{ list }}" as="p" hint-placeholder-count="4"><button type="button" onClick="{{ p.pick }}" aria-pressed="{{ p.on }}" style="border: 0; background: {{ p.bg }}; color: #F1F3F5; text-align: left; min-height: 64px; padding: 8px 12px; display: flex; gap: 14px; align-items: center"><span aria-hidden="true" style="flex: none; width: 40px; height: 40px; background: {{ p.color }}; color: #14161A; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px">{{ p.letter }}</span><span style="min-width: 0"><strong style="font-weight: 600; display: block">{{ p.name }}</strong><span style="font-size: 14px; color: {{ p.stateFg }}">{{ p.state }}</span></span></button></sc-for>
+<sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}"><p style="margin: 8px 12px; color: #B4BBC6">Nobody here.</p></sc-if>
+</div>
+<div style="margin-top: auto; padding: 16px 8px 0; border-top: 1px solid #2C3038"><label for="inv" style="font-weight: 600">Invite by player name</label><div style="display: flex; gap: 8px; margin-top: 8px"><input id="inv" value="{{ invite }}" onChange="{{ setInvite }}" autocomplete="off" style="flex: 1; min-width: 0; min-height: 48px; box-sizing: border-box; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 12px"><button type="button" onClick="{{ addInvite }}" style="border: 0; background: #F7D774; color: #1B1D22; min-height: 48px; padding: 0 18px; font-weight: 600">Invite</button></div></div>
+</nav>
+
+<main style="flex: 999 1 640px; min-width: 0; box-sizing: border-box; padding: 32px 40px 36px; display: flex; flex-direction: column; gap: 28px">
+<header style="display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; justify-content: space-between">
+<div><h2 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 36px; line-height: 1.2">{{name}}</h2><p style="margin: 2px 0 0; color: {{stateFg}}">{{where}}</p></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" onClick="{{ flipOp }}" aria-pressed="{{ op }}" style="border: 0; background: {{opBg}}; color: {{opFg}}; min-height: 48px; padding: 0 18px; font-weight: 600">{{opText}}</button><button type="button" onClick="{{ flipInv }}" aria-pressed="{{ invited }}" style="border: 0; background: {{invBg}}; color: {{invFg}}; min-height: 48px; padding: 0 18px; font-weight: 600">{{invText}}</button></div>
+</header>
+
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px 24px"><sc-for list="{{ stats }}" as="x" hint-placeholder-count="5"><div style="border-top: 4px solid #2C3038; padding-top: 10px"><dt style="color: #B4BBC6; font-size: 15px">{{ x.k }}</dt><dd style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 24px; line-height: 1.3">{{ x.v }}</dd></div></sc-for></dl>
+
+<div style="display: flex; flex-wrap: wrap; gap: 32px 48px">
+<section style="flex: 1 1 320px; min-width: 0"><h3 style="margin: 0 0 6px; font-size: 20px; font-weight: 600">Carrying</h3>
+<sc-for list="{{ items }}" as="i" hint-placeholder-count="6"><div style="display: flex; justify-content: space-between; gap: 16px; min-height: 40px; align-items: center; border-bottom: 1px solid #2C3038"><span>{{ i.n }}</span><span style="color: #B4BBC6">{{ i.c }}</span></div></sc-for>
+<div style="margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center"><button type="button" onClick="{{ restore }}" disabled="{{ online }}" style="border: 0; background: {{resBg}}; color: {{resFg}}; min-height: 48px; padding: 0 18px; font-weight: 600">{{resLabel}}</button><span style="flex: 1 1 200px; color: #B4BBC6; font-size: 15px">{{resHint}}</span></div>
+</section>
+
+<section style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
+<div><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Game mode</h3><div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><sc-for list="{{ modes }}" as="m" hint-placeholder-count="4"><button type="button" onClick="{{ m.pick }}" disabled="{{ offline }}" aria-pressed="{{ m.on }}" style="border: 0; background: {{ m.bg }}; color: {{ m.fg }}; min-height: 48px; font-weight: 600">{{ m.name }}</button></sc-for></div></div>
+<div><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Move and help</h3><div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px"><sc-for list="{{ acts }}" as="a" hint-placeholder-count="4"><button type="button" onClick="{{ a.run }}" disabled="{{ offline }}" style="border: 0; background: #2C3038; color: {{actFg}}; min-height: 48px">{{ a.name }}</button></sc-for></div></div>
+<div><h3 style="margin: 0 0 8px; font-size: 20px; font-weight: 600">Remove</h3><div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" onClick="{{ kick }}" disabled="{{ offline }}" style="flex: 1; border: 0; background: #2C3038; color: {{actFg}}; min-height: 48px; font-weight: 600">Kick</button><button type="button" onClick="{{ ban }}" style="flex: 1; border: 0; background: {{banBg}}; color: {{banFg}}; min-height: 48px; font-weight: 600">{{banText}}</button></div></div>
+</section>
+</div>
+<p aria-live="polite" style="margin: auto 0 0; background: #101216; padding: 14px 18px; color: #D5DAE1">{{note}}</p>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+// Sample players
+const it = (s) => s.split(', ').map((x) => { const [n, c] = x.split(' x'); return { n, c: c || '1' }; });
+const START = [
+  { name: 'You', color: '#F7D774', online: true, op: true, invited: true, mode: 'Survival', at: 'Overworld, 120 64 -340', stats: ['18 of 20', '27', '42 h', '16'], items: it('Netherite pickaxe, Diamond sword, Torch x64, Cooked beef x31, Cogwheel x48, Water bucket') },
+  { name: 'Friend_1', color: '#7FE0D4', online: true, op: false, invited: true, mode: 'Survival', at: 'Nether, 15 71 -42', stats: ['11 of 20', '9', '18 h', '41'], items: it('Iron pickaxe, Shield, Cobblestone x64, Bread x12, Gold ingot x7') },
+  { name: 'Friend_2', color: '#8CC5DA', online: false, op: false, invited: true, mode: 'Survival', at: 'Last seen yesterday, 23:04', stats: ['20 of 20', '0', '6 h', '12'], items: it('Oak log x5, Bread x2') },
+  { name: 'Stranger', color: '#FFB4A8', online: false, op: false, invited: false, banned: true, mode: 'Survival', at: 'Last seen 12 December', stats: ['20 of 20', '1', '1 h', '2'], items: it('TNT x3') },
+];
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { ps: START, at: 1, tab: 'Everyone', ask: '', invite: '', note: 'Pick a player to see what they carry and help them out.' }; }
+  put(ch, note) { this.setState((s) => ({ ask: '', note, ps: s.ps.map((p, i) => (i === s.at ? { ...p, ...ch } : p)) })); }
+  renderVals() {
+    const s = this.state, p = s.ps[s.at], Y = '#F7D774', G = '#7FE0D4', S = '#2C3038', W = '#F1F3F5', D = '#1B1D22', M = '#949CA9';
+    const st = (x) => (x.banned ? 'Banned' : x.online ? 'Playing now' : x.stats[2] === '0 h' ? 'Invited, not joined yet' : 'Offline'), fg = (x) => (x.banned ? '#FFB4A8' : x.online ? G : '#B4BBC6');
+    const show = (x) => (s.tab === 'Everyone' ? !x.banned : s.tab === 'Invited' ? x.invited : x.banned);
+    const list = s.ps.map((x, i) => ({ ...x, i })).filter(show).map((x) => ({ name: x.name, color: x.color, letter: x.name[0], state: st(x), stateFg: fg(x), on: x.i === s.at, bg: x.i === s.at ? S : 'transparent', pick: () => this.setState({ at: x.i, ask: '', note: 'Showing ' + x.name + '.' }) }));
+    const rest = s.ask === 'restore', ban = s.ask === 'ban';
+    return {
+      tabs: ['Everyone', 'Invited', 'Banned'].map((name) => ({ name, on: s.tab === name, bg: s.tab === name ? S : 'transparent', fg: s.tab === name ? W : '#B4BBC6', pick: () => this.setState({ tab: name }) })),
+      list, empty: !list.length, invite: s.invite, setInvite: (e) => this.setState({ invite: e.target.value }),
+      addInvite: () => { const n = s.invite.trim(); if (!/^\w{3,16}$/.test(n)) return this.setState({ note: 'Player names have 3 to 16 letters, numbers or _.' }); if (s.ps.some((x) => x.name.toLowerCase() === n.toLowerCase())) return this.setState({ note: n + ' is already on the list.' });
+        this.setState({ invite: '', tab: 'Invited', at: s.ps.length, note: n + ' can join now.', ps: [...s.ps, { name: n, color: '#E8D08A', online: false, op: false, invited: true, mode: 'Survival', at: 'Has not joined yet', stats: ['-', '-', '0 h', '0'], items: [] }] }); },
+      name: p.name, where: p.at, stateFg: fg(p), online: p.online, offline: !p.online, op: p.op, invited: p.invited,
+      opText: p.op ? 'Operator' : 'Make operator', opBg: p.op ? G : S, opFg: p.op ? '#0E2B2A' : W, flipOp: () => this.put({ op: !p.op }, p.op ? p.name + ' is no longer an operator.' : p.name + ' can use every command now.'),
+      invText: p.invited ? 'Invited' : 'Invite', invBg: p.invited ? G : S, invFg: p.invited ? '#0E2B2A' : W, flipInv: () => this.put({ invited: !p.invited }, p.invited ? p.name + ' was taken off the invite list.' : p.name + ' is invited.'),
+      stats: ['Health', 'Level', 'Played', 'Deaths'].map((k, i) => ({ k, v: p.stats[i] })).concat({ k: 'Mode', v: p.mode }), items: p.items,
+      resLabel: rest ? 'Yes, bring them back' : 'Get lost items back', resBg: rest ? Y : S, resFg: rest ? D : p.online ? M : W,
+      resHint: p.online ? p.name + ' must leave the game first.' : rest ? 'Uses the backup from yesterday, 20:05. Position and level go back too.' : 'From a backup, for this player only.',
+      restore: () => (rest ? this.put({ items: it('Diamond pickaxe, Shield, Oak log x64, Bread x24, Iron ingot x38'), stats: ['20 of 20', '14', p.stats[2], p.stats[3]] }, 'Items are back. What ' + p.name + ' had until now was kept too.') : this.setState({ ask: 'restore' })),
+      modes: ['Survival', 'Creative', 'Adventure', 'Spectator'].map((name) => { const on = name === p.mode; return { name, on, bg: on ? Y : S, fg: on ? D : p.online ? W : M, pick: () => this.put({ mode: name }, p.name + ' is now in ' + name + '.') }; }),
+      actFg: p.online ? W : M,
+      acts: [['Bring to me', 'was brought to you.'], ['Go to them', 'has you next to them now.'], ['Send to spawn', 'is at spawn.'], ['Heal and feed', 'has full health and food.']].map(([name, t]) => ({ name, run: () => this.put(name === 'Heal and feed' ? { stats: ['20 of 20', ...p.stats.slice(1)] } : {}, p.name + ' ' + t) })),
+      kick: () => this.put({ online: false, at: 'Left just now' }, p.name + ' was kicked. They can join again.'),
+      banText: p.banned ? 'Allow back' : ban ? 'Yes, ban ' + p.name : 'Ban', banBg: ban ? '#A83A2C' : S, banFg: ban ? '#FFFFFF' : p.banned ? W : '#FFB4A8',
+      ban: () => (p.banned ? this.put({ banned: false }, p.name + ' may join again.') : ban ? this.put({ banned: true, online: false, at: 'Banned just now' }, p.name + ' is banned. Undo it here at any time.') : this.setState({ ask: 'ban', note: 'Ban ' + p.name + '? They will not be able to join.' })),
+      note: s.note,
+    };
+  }
+}
+</script>
+</body>
+</html>

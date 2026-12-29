@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Server</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#F7D774}a:hover{color:#FFE9A3}
+button,input{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #7FE0D4;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-wrap: wrap; background: #1B1D22; color: #F1F3F5; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.5">
+
+<nav aria-label="Servers" style="flex: 1 1 260px; max-width: 100%; box-sizing: border-box; background: #14161A; padding: 24px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 24px; padding: 0 12px 16px">mc-panel</div>
+<sc-if value="{{ here }}" hint-placeholder-val="{{ true }}">
+<button type="button" style="text-align: left; border: 0; background: #2C3038; color: #F1F3F5; padding: 12px; min-height: 64px; display: flex; gap: 12px; align-items: center"><span style="width: 14px; height: 14px; flex: none; background: {{dot}}"></span><span><strong style="font-weight: 600; display: block">Modpack night</strong><span style="color: #B4BBC6; font-size: 14px">NeoForge 1.21.1</span></span></button>
+</sc-if>
+<button type="button" style="text-align: left; border: 0; background: transparent; color: #F1F3F5; padding: 12px; min-height: 64px; display: flex; gap: 12px; align-items: center"><span style="width: 14px; height: 14px; flex: none; background: #59616E"></span><span><strong style="font-weight: 600; display: block">Survival</strong><span style="color: #B4BBC6; font-size: 14px">Paper 26.2</span></span></button>
+<button type="button" style="text-align: left; border: 0; background: transparent; color: #F1F3F5; padding: 12px; min-height: 64px; display: flex; gap: 12px; align-items: center"><span style="width: 14px; height: 14px; flex: none; background: #59616E"></span><span><strong style="font-weight: 600; display: block">Test world</strong><span style="color: #B4BBC6; font-size: 14px">Fabric 26.2</span></span></button>
+<a href="Create.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 12px; text-decoration: none; font-weight: 600"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" stroke-width="2"><path d="M7 0v14M0 7h14"/></svg>New server</a>
+<sc-if value="{{ gone }}" hint-placeholder-val="{{ false }}">
+<button type="button" aria-pressed="true" style="text-align: left; border: 0; background: #2C3038; color: #F1F3F5; padding: 0 12px; min-height: 48px; font-weight: 600">Trash, 1 server</button>
+</sc-if>
+<div style="margin-top: auto; padding: 16px 12px 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: #B4BBC6">
+<div style="display: flex; justify-content: space-between"><span>Laptop memory</span><span>{{ram}} of 16 GB</span></div>
+<div style="height: 10px; background: #2C3038"><div style="height: 10px; background: #7FE0D4; width: {{ramPct}}"></div></div>
+</div>
+</nav>
+
+<main style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column">
+<sc-if value="{{ here }}" hint-placeholder-val="{{ true }}">
+<header style="padding: 32px 40px 28px; display: flex; flex-wrap: wrap; gap: 24px 40px; align-items: center">
+<div style="flex: 1 1 340px; min-width: 0">
+<h1 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 44px; line-height: 1.15">Modpack night</h1>
+<p aria-live="polite" style="margin: 8px 0 0; font-size: 18px; color: #D5DAE1">{{statusText}}</p>
+</div>
+<sc-if value="{{ running }}" hint-placeholder-val="{{ false }}">
+<button type="button" onClick="{{ copy }}" style="border: 2px solid #59616E; background: transparent; color: #F1F3F5; min-height: 64px; padding: 6px 20px; text-align: left"><span style="display: block; font-size: 14px; color: #B4BBC6">{{copyLabel}}</span><span style="font-family: 'IBM Plex Mono', monospace; font-weight: 500; font-size: 18px">192.168.1.50:25565</span></button>
+</sc-if>
+<button type="button" onClick="{{ toggle }}" disabled="{{ busy }}" style="border: 0; background: {{playBg}}; color: {{playFg}}; min-width: 200px; min-height: 72px; padding: 0 32px; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 28px">{{playLabel}}</button>
+</header>
+
+<sc-if value="{{ busy }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 0 40px 28px"><div style="display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 4px">
+<sc-for list="{{ blocks }}" as="b" hint-placeholder-count="24"><div style="height: 22px; background: {{ b.bg }}"></div></sc-for>
+</div></div>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; gap: 4px; padding: 0 40px; border-bottom: 2px solid #2C3038">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4">
+<button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="border: 0; background: {{ t.bg }}; color: {{ t.fg }}; min-height: 48px; padding: 0 22px; font-weight: 600">{{ t.name }}</button>
+</sc-for>
+<a href="Players.dc.html" style="display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; font-weight: 600; text-decoration: none; color: #B4BBC6">Players</a>
+<a href="Map.dc.html" style="display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; font-weight: 600; text-decoration: none; color: #B4BBC6">Map</a>
+<a href="Tools.dc.html" style="display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; font-weight: 600; text-decoration: none; color: #B4BBC6">Tools</a>
+</div>
+</sc-if>
+
+<sc-if value="{{ gone }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 32px 40px 40px; display: flex; flex-direction: column; gap: 28px">
+<div><h1 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 44px; line-height: 1.15">Trash</h1><p style="margin: 8px 0 0; font-size: 18px; color: #D5DAE1">Servers stay here until you delete them forever.</p></div>
+<div style="display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; min-height: 80px; border-bottom: 1px solid #2C3038"><span style="flex: 1 1 220px"><strong style="font-weight: 600; display: block">Modpack night</strong><span style="color: #B4BBC6; font-size: 15px">NeoForge 1.21.1, 3.8 GB</span></span>
+<button type="button" onClick="{{ putBack }}" style="border: 0; background: #7FE0D4; color: #0E2B2A; min-height: 48px; padding: 0 22px; font-weight: 600">Put it back</button>
+<button type="button" style="border: 0; background: #2C3038; color: #FFB4A8; min-height: 48px; padding: 0 22px; font-weight: 600">Delete forever</button></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isConsole }}" hint-placeholder-val="{{ true }}">
+<div style="padding: 24px 40px 40px; display: flex; flex-wrap: wrap; gap: 32px; flex-grow: 1">
+<section aria-label="Console" style="flex: 3 1 420px; min-width: 0; display: flex; flex-direction: column; background: #101216">
+<div style="flex: 1 1 340px; min-height: 340px; padding: 20px; box-sizing: border-box; font-family: 'IBM Plex Mono', monospace; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; display: flex; flex-direction: column; justify-content: flex-end">
+<sc-for list="{{ logs }}" as="l" hint-placeholder-count="6"><div style="color: {{ l.c }}">{{ l.t }}</div></sc-for>
+</div>
+<div style="position: relative; display: flex; border-top: 2px solid #2C3038">
+<sc-if value="{{ hasSug }}" hint-placeholder-val="{{ false }}">
+<div id="cmd-list" role="listbox" aria-label="Command suggestions" style="position: absolute; z-index: 2; left: 0; bottom: 100%; width: 460px; max-width: 100%; max-height: 264px; overflow-y: auto; box-sizing: border-box; background: #14161A; font-family: 'IBM Plex Mono', monospace; font-size: 14px">
+<sc-for list="{{ sugs }}" as="g" hint-placeholder-count="6"><button type="button" role="option" id="{{ g.id }}" tabindex="-1" aria-selected="{{ g.on }}" onMouseDown="{{ g.hold }}" onClick="{{ g.pick }}" style="width: 100%; height: 44px; box-sizing: border-box; border: 0; padding: 0 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px; text-align: left; white-space: nowrap; background: {{ g.bg }}; color: {{ g.fg }}"><span style="flex: none">{{ g.name }}</span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #B4BBC6">{{ g.hint }}</span></button></sc-for>
+</div>
+</sc-if>
+<label for="cmd" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Command</label>
+<input id="cmd" value="{{ cmd }}" onChange="{{ type }}" onKeyDown="{{ key }}" placeholder="Type a command, Tab to complete" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-expanded="{{ hasSug }}" aria-controls="cmd-list" aria-activedescendant="{{ sugId }}" style="flex: 1; min-width: 0; min-height: 52px; border: 0; background: transparent; color: #F1F3F5; padding: 0 20px; font-family: 'IBM Plex Mono', monospace">
+<button type="button" onClick="{{ send }}" style="border: 0; background: #2C3038; color: #F1F3F5; padding: 0 24px; font-weight: 600">Send</button>
+</div>
+</section>
+<aside style="flex: 1 1 260px; display: flex; flex-direction: column; gap: 28px">
+<section><h2 style="margin: 0 0 12px; font-size: 18px; font-weight: 600">Players</h2>
+<sc-if value="{{ running }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; justify-content: space-between; align-items: center; min-height: 48px"><span>You</span><span style="color: #B4BBC6; font-size: 14px">Operator</span></div>
+<div style="display: flex; justify-content: space-between; align-items: center; min-height: 48px"><span>Friend</span><button type="button" style="border: 0; background: #2C3038; color: #F1F3F5; min-height: 44px; padding: 0 16px">Kick</button></div>
+</sc-if>
+<sc-if value="{{ notRunning }}" hint-placeholder-val="{{ true }}"><p style="margin: 0; color: #B4BBC6">Nobody can join until the server is on.</p></sc-if>
+</section>
+<section><h2 style="margin: 0 0 12px; font-size: 18px; font-weight: 600">Quick actions</h2>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ quick }}" as="q" hint-placeholder-count="6"><button type="button" onClick="{{ q.run }}" disabled="{{ notRunning }}" style="border: 0; background: #2C3038; color: {{quickFg}}; min-height: 48px; padding: 0 8px">{{ q.name }}</button></sc-for>
+</div></section>
+</aside>
+</div>
+</sc-if>
+
+<sc-if value="{{ isMods }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 24px 40px 40px; display: flex; flex-direction: column; gap: 24px">
+<div style="display: flex; gap: 4px"><sc-for list="{{ kinds }}" as="k" hint-placeholder-count="2"><button type="button" onClick="{{ k.pick }}" aria-pressed="{{ k.on }}" style="border: 0; background: {{ k.bg }}; color: {{ k.fg }}; min-height: 44px; padding: 0 20px; font-weight: 600">{{ k.name }}</button></sc-for></div>
+<sc-if value="{{ showMods }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 24px">
+<div style="border: 2px dashed #7FE0D4; padding: 28px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; justify-content: space-between">
+<div><strong style="font-weight: 600; font-size: 20px">Drop .jar files here</strong><div style="color: #D5DAE1">The world and mods are backed up first, so you can undo.</div></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><button type="button" style="border: 0; background: #2C3038; color: #F1F3F5; min-height: 48px; padding: 0 20px; font-weight: 600">Search Modrinth</button><button type="button" style="border: 0; background: #2C3038; color: #F1F3F5; min-height: 48px; padding: 0 20px; font-weight: 600">Make zip for friends</button></div>
+</div>
+<div>
+<sc-for list="{{ mods }}" as="m" hint-placeholder-count="5">
+<div style="display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: center; min-height: 64px; border-bottom: 1px solid #2C3038"><span style="flex: 2 1 200px; font-weight: 500; color: {{ m.fg }}">{{ m.name }}</span><span style="flex: 2 1 200px; color: #B4BBC6; font-size: 15px">{{ m.need }}</span><button type="button" onClick="{{ m.flip }}" aria-pressed="{{ m.on }}" aria-label="{{ m.aria }}" style="width: 72px; min-height: 44px; border: 0; font-weight: 600; background: {{ m.bg }}; color: {{ m.tx }}">{{ m.label }}</button></div>
+</sc-for>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ showPacks }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-direction: column; gap: 24px">
+<div style="border: 2px dashed #7FE0D4; padding: 28px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; justify-content: space-between"><div><strong style="font-weight: 600; font-size: 20px">Drop datapack .zip files here</strong><div style="color: #D5DAE1">They work on every server type, and friends install nothing.</div></div><button type="button" style="border: 0; background: #2C3038; color: #F1F3F5; min-height: 48px; padding: 0 20px; font-weight: 600">Search Modrinth</button></div>
+<div>
+<sc-for list="{{ packs }}" as="d" hint-placeholder-count="3"><div style="display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; min-height: 72px; border-bottom: 1px solid #2C3038"><span style="flex: 1 1 280px; min-width: 0"><span style="font-weight: 500; color: {{ d.fg }}">{{ d.name }}</span><span style="display: block; color: #B4BBC6; font-size: 15px">{{ d.about }}</span></span><span style="flex: none; font-size: 15px; color: {{ d.whenFg }}">{{ d.when }}</span>
+<span style="display: flex; gap: 4px"><button type="button" onClick="{{ d.up }}" disabled="{{ d.first }}" aria-label="{{ d.upAria }}" style="border: 0; background: #2C3038; color: {{ d.upFg }}; width: 44px; height: 44px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 14V3M3 8l5-5 5 5"/></svg></button><button type="button" onClick="{{ d.down }}" disabled="{{ d.last }}" aria-label="{{ d.downAria }}" style="border: 0; background: #2C3038; color: {{ d.downFg }}; width: 44px; height: 44px"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 2v11M3 8l5 5 5-5"/></svg></button></span>
+<button type="button" onClick="{{ d.flip }}" aria-pressed="{{ d.on }}" aria-label="{{ d.aria }}" style="width: 72px; min-height: 44px; border: 0; font-weight: 600; background: {{ d.bg }}; color: {{ d.tx }}">{{ d.label }}</button></div></sc-for>
+</div>
+<p aria-live="polite" style="margin: 0; color: #D5DAE1">{{packNote}}</p>
+</div>
+</sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isBackups }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 24px 40px 40px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center"><p style="margin: 0; color: #D5DAE1">Every 3 hours while the server is on. The latest 10 are kept.</p><button type="button" onClick="{{ backup }}" style="border: 0; background: #7FE0D4; color: #0E2B2A; min-height: 48px; padding: 0 24px; font-weight: 600">Back up now</button></div>
+<div>
+<sc-for list="{{ backups }}" as="b" hint-placeholder-count="4">
+<div style="display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; min-height: 72px; border-bottom: 1px solid #2C3038"><span style="flex: 1 1 180px; font-weight: 500">{{ b.when }}</span><span style="flex: 2 1 220px; color: #B4BBC6">{{ b.why }}</span>
+<sc-if value="{{ b.asking }}" hint-placeholder-val="{{ false }}"><span style="flex: 1 1 260px">The current world is set aside, not deleted.</span><button type="button" onClick="{{ b.cancel }}" style="border: 0; background: #2C3038; color: #F1F3F5; min-height: 44px; padding: 0 18px">Keep current</button></sc-if>
+<button type="button" onClick="{{ b.ask }}" disabled="{{ running }}" style="border: 0; background: {{ b.bg }}; color: {{ b.fg }}; min-height: 44px; padding: 0 18px; font-weight: 600">{{ b.label }}</button></div>
+</sc-for>
+</div>
+<sc-if value="{{ running }}" hint-placeholder-val="{{ false }}"><p style="margin: 0; color: #F7D774">Stop the server to restore a backup.</p></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ isSettings }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 32px 40px 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 32px 56px">
+<div><label for="mem" style="display: flex; justify-content: space-between; font-weight: 600"><span>Memory</span><span>{{mem}} GB</span></label><input id="mem" type="range" min="2" max="12" value="{{ mem }}" onChange="{{ setMem }}" style="width: 100%; min-height: 44px; accent-color: #F7D774"><p style="margin: 0; color: {{memFg}}">{{memHint}}</p></div>
+<div><label for="view" style="display: flex; justify-content: space-between; font-weight: 600"><span>View distance</span><span>{{view}} chunks</span></label><input id="view" type="range" min="4" max="24" value="{{ view }}" onChange="{{ setView }}" style="width: 100%; min-height: 44px; accent-color: #F7D774"><p style="margin: 0; color: #B4BBC6">Lower this first if chunks load slowly.</p></div>
+<div><label for="motd" style="font-weight: 600">Message in the server list</label><input id="motd" value="Modpack night" style="display: block; width: 100%; box-sizing: border-box; min-height: 48px; margin-top: 8px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 14px"></div>
+<div><label for="diff" style="font-weight: 600">Difficulty</label><select id="diff" style="display: block; width: 100%; min-height: 48px; margin-top: 8px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 14px; font: inherit"><option>Normal</option><option>Peaceful</option><option>Easy</option><option>Hard</option></select></div>
+<div style="grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: center; justify-content: space-between"><p style="margin: 0; color: #B4BBC6">Changes apply the next time the server starts.</p><a href="Config.dc.html" style="display: inline-flex; align-items: center; min-height: 44px; font-weight: 600">All settings and mod configs</a></div>
+<section style="grid-column: 1 / -1; border-top: 1px solid #2C3038; padding-top: 28px; display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center">
+<div style="flex: 1 1 340px"><h2 style="margin: 0; font-size: 18px; font-weight: 600">Delete this server</h2><p style="margin: 4px 0 0; color: {{delFg}}">{{delText}}</p></div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-if value="{{ delAsk }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ delNo }}" style="border: 0; background: #2C3038; color: #F1F3F5; min-height: 48px; padding: 0 22px; font-weight: 600">Keep it</button></sc-if>
+<button type="button" onClick="{{ del }}" disabled="{{ notStopped }}" style="border: 0; background: {{delBg}}; color: {{delTx}}; min-height: 48px; padding: 0 22px; font-weight: 600">{{delLabel}}</button>
+</div></section>
+</div>
+</sc-if>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+const BOOL = [['true', ''], ['false', '']];
+const WHO = [['Friend', 'Online'], ['@a', 'Everyone']];
+// Game rules and defaults for Minecraft 1.21.1
+const RULES = 'announceAdvancements=true blockExplosionDropDecay=true commandBlockOutput=true commandModificationBlockLimit=32768 disableElytraMovementCheck=false disableRaids=false doDaylightCycle=true doEntityDrops=true doFireTick=true doImmediateRespawn=false doInsomnia=true doLimitedCrafting=false doMobLoot=true doMobSpawning=true doPatrolSpawning=true doTileDrops=true doTraderSpawning=true doVinesSpread=true doWardenSpawning=true doWeatherCycle=true drowningDamage=true enderPearlsVanishOnDeath=true fallDamage=true fireDamage=true forgiveDeadPlayers=true freezeDamage=true globalSoundEvents=true keepInventory=false lavaSourceConversion=false logAdminCommands=true maxCommandChainLength=65536 maxCommandForkCount=65536 maxEntityCramming=24 mobExplosionDropDecay=true mobGriefing=true naturalRegeneration=true playersNetherPortalCreativeDelay=1 playersNetherPortalDefaultDelay=80 playersSleepingPercentage=100 projectilesCanBreakBlocks=true randomTickSpeed=3 reducedDebugInfo=false sendCommandFeedback=true showDeathMessages=true snowAccumulationHeight=1 spawnChunkRadius=2 spawnRadius=10 spectatorsGenerateChunks=true tntExplosionDropDecay=false universalAnger=false waterSourceConversion=true'
+  .split(' ').map((r) => { const [n, d] = r.split('='); return [n, 'default ' + d, d === 'true' || d === 'false' ? BOOL : [[d, 'default']]]; });
+// Each entry: name, hint, what can follow it
+const COMMANDS = [
+  ['ban', 'Block a player', WHO],
+  ['chunky', 'Pre-gen the map', [['start', ''], ['pause', ''], ['continue', ''], ['cancel', ''], ['progress', ''], ['radius', 'Blocks from center', [['1000', ''], ['3000', ''], ['5000', '']]]]],
+  ['clear', 'Empty an inventory', WHO],
+  ['deop', 'Remove operator', WHO],
+  ['difficulty', 'Set difficulty', [['peaceful', ''], ['easy', ''], ['normal', ''], ['hard', '']]],
+  ['effect', 'Status effects', [['give', '', WHO], ['clear', '', WHO]]],
+  ['gamemode', 'Change game mode', ['survival', 'creative', 'adventure', 'spectator'].map((m) => [m, '', WHO])],
+  ['gamerule', 'Change a world rule', RULES],
+  ['give', 'Give items', WHO],
+  ['kick', 'Remove a player', WHO],
+  ['kill', 'Kill a player', WHO],
+  ['list', 'Who is online'],
+  ['op', 'Make operator', WHO],
+  ['pardon', 'Unblock a player'],
+  ['save-all', 'Save the world now'],
+  ['say', 'Message everyone'],
+  ['seed', 'Show the world seed'],
+  ['stop', 'Save and stop'],
+  ['tell', 'Message one player', WHO],
+  ['time', 'Change the time', [['set', '', [['day', ''], ['noon', ''], ['night', ''], ['midnight', '']]], ['add', '', [['1000', 'One hour']]], ['query', '', [['daytime', ''], ['gametime', ''], ['day', '']]]]],
+  ['tp', 'Teleport', WHO.map((w) => [...w, [['Friend', 'Online']]])],
+  ['weather', 'Change the weather', [['clear', ''], ['rain', ''], ['thunder', '']]],
+  ['whitelist', 'Who may join', [['add', ''], ['remove', ''], ['list', ''], ['on', ''], ['off', ''], ['reload', '']]],
+];
+function suggest(cmd) {
+  const slash = cmd.startsWith('/') ? '/' : '', text = cmd.slice(slash.length);
+  if (!cmd) return [];
+  const parts = text.split(' ');
+  let last = parts.pop(), list = COMMANDS, base = slash;
+  for (const p of parts) {
+    const hit = list.find((x) => x[0] === p);
+    if (!hit || !hit[2]) return [];
+    list = hit[2]; base += p + ' ';
+  }
+  const starts = (x) => x[0].toLowerCase().startsWith(last.toLowerCase());
+  let found = list.filter(starts);
+  if (last && found.length === 1 && found[0][0] === last) {
+    if (!found[0][2]) return [];
+    base += last + ' '; found = found[0][2]; last = '';
+  } else if (last.length > 2) {
+    found = found.concat(list.filter((x) => !starts(x) && x[0].toLowerCase().includes(last.toLowerCase())));
+  }
+  return found.map((x) => ({ name: x[0], hint: x[1], full: base + x[0] + (x[2] ? ' ' : '') }));
+}
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const c = '#B4BBC6';
+    this.state = {
+      status: 'stopped', step: 0, tab: 'Console', cmd: '', sug: 0, sugOff: false, copied: false, mem: 6, view: 10, asking: -1, del: '',
+      logs: [{ t: 'Server is off. Last played yesterday.', c }],
+      mods: [
+        { name: 'Create', need: 'Friends need this too', on: true },
+        { name: 'FTB Essentials', need: 'Server only', on: true },
+        { name: 'Chunky', need: 'Server only', on: true },
+        { name: 'LuckPerms', need: 'Server only', on: true },
+        { name: 'BlueMap', need: 'Server only', on: false },
+      ],
+      kind: 'Mods', packNote: 'If two packs change the same thing, the higher one wins.',
+      packs: [
+        { name: 'One player sleep', about: 'One person in bed skips the night', on: true },
+        { name: 'More mob heads', about: 'Mobs sometimes drop their heads', on: true },
+        { name: 'Bigger mountains', about: 'Changes how new land is made. Keep it on once used', on: false, land: true },
+      ],
+      backups: [
+        { when: 'Yesterday, 23:10', why: 'Automatic' },
+        { when: 'Yesterday, 20:05', why: 'Before adding Create' },
+        { when: 'Yesterday, 19:58', why: 'Made by you' },
+      ],
+    };
+  }
+  componentWillUnmount() { clearInterval(this.timer); }
+  log(t, c = '#D5DAE1') { this.setState((s) => ({ logs: [...s.logs, { t, c }].slice(-13) })); }
+  toggle() {
+    const s = this.state.status;
+    if (s === 'starting' || s === 'stopping') return;
+    const up = s === 'stopped';
+    this.setState({ status: up ? 'starting' : 'stopping', step: 0, asking: -1, copied: false });
+    this.log(up ? 'Starting with ' + this.state.mem + ' GB, Java 21' : '> stop', up ? '#B4BBC6' : '#F7D774');
+    const lines = up
+      ? { 5: 'Loading 5 mods', 11: 'Preparing world', 17: 'Preparing spawn area: 72%' }
+      : { 6: 'Saving players', 14: 'Saving worlds' };
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      const n = this.state.step + 1;
+      if (lines[n]) this.log(lines[n]);
+      if (n >= 24) {
+        clearInterval(this.timer);
+        this.setState({ status: up ? 'running' : 'stopped', step: 24 });
+        this.log(up ? 'Done! Server is ready.' : 'World saved. Server is off.', '#7FE0D4');
+      } else this.setState({ step: n });
+    }, up ? 130 : 60);
+  }
+  fill(full) { this.setState({ cmd: full, sug: 0, sugOff: false }); }
+  onKey(e, sugs) {
+    if (e.key === 'Enter') return this.run(this.state.cmd);
+    if (!sugs.length) return;
+    const at = Math.min(this.state.sug, sugs.length - 1);
+    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); this.fill(sugs[at].full); }
+    else if (e.key === 'Escape') { e.preventDefault(); this.setState({ sugOff: true }); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = (at + (e.key === 'ArrowDown' ? 1 : -1) + sugs.length) % sugs.length;
+      this.setState({ sug: n });
+      const box = e.target.getRootNode().getElementById('cmd-list');
+      if (box) box.scrollTop = Math.max(n * 44 - box.clientHeight + 44, Math.min(box.scrollTop, n * 44));
+    }
+  }
+  run(cmd) {
+    if (!cmd.trim()) return;
+    this.log('> ' + cmd, '#F7D774');
+    this.log(this.state.status === 'running' ? 'Command sent' : 'The server is off. Press Play first.', '#B4BBC6');
+    this.setState({ cmd: '' });
+  }
+  renderVals() {
+    const s = this.state, st = s.status, running = st === 'running', busy = st === 'starting' || st === 'stopping';
+    const here = s.del !== 'gone', delAsk = s.del === 'ask' && st === 'stopped';
+    const sugs = s.sugOff ? [] : suggest(s.cmd);
+    const phase = s.step < 5 ? 'Starting Java' : s.step < 11 ? 'Loading mods' : s.step < 17 ? 'Opening the world' : 'Almost ready';
+    return {
+      running, busy, notRunning: !running,
+      dot: running ? '#7FE0D4' : busy ? '#F7D774' : '#59616E',
+      statusText: running ? 'On. Friends can join now.' : st === 'starting' ? phase : st === 'stopping' ? 'Saving the world, then stopping' : 'Off. Last played yesterday.',
+      playLabel: running ? 'Stop' : st === 'starting' ? 'Starting' : st === 'stopping' ? 'Stopping' : 'Play',
+      playBg: running || busy ? '#3A404A' : '#F7D774', playFg: running || busy ? '#F1F3F5' : '#1B1D22',
+      ram: running ? '10.2' : '3.4', ramPct: running ? '64%' : '21%',
+      copyLabel: s.copied ? 'Copied' : 'Copy address', copy: () => this.setState({ copied: true }),
+      toggle: () => this.toggle(),
+      blocks: Array.from({ length: 24 }, (_, i) => ({ bg: i < s.step ? '#F7D774' : '#2C3038' })),
+      tabs: ['Console', 'Mods', 'Backups', 'Settings'].map((name) => ({ name, on: s.tab === name, bg: s.tab === name ? '#2C3038' : 'transparent', fg: s.tab === name ? '#F1F3F5' : '#B4BBC6', pick: () => this.setState({ tab: name }) })),
+      isConsole: here && s.tab === 'Console', isMods: here && s.tab === 'Mods', isBackups: here && s.tab === 'Backups', isSettings: here && s.tab === 'Settings',
+      here, gone: !here, notStopped: st !== 'stopped', delAsk,
+      delText: st !== 'stopped' ? 'Stop the server first.' : delAsk ? 'The world, mods, settings and backups all move to Trash. You can put them back.' : 'Moves it to Trash, so you can still change your mind.',
+      delFg: st !== 'stopped' ? '#F7D774' : '#D5DAE1', delLabel: delAsk ? 'Move to Trash' : 'Delete server',
+      delBg: delAsk ? '#A83A2C' : '#2C3038', delTx: delAsk ? '#FFFFFF' : st !== 'stopped' ? '#949CA9' : '#FFB4A8',
+      del: () => this.setState({ del: delAsk ? 'gone' : 'ask' }), delNo: () => this.setState({ del: '' }), putBack: () => this.setState({ del: '', tab: 'Console' }),
+      logs: s.logs, cmd: s.cmd, type: (e) => this.fill(e.target.value), key: (e) => this.onKey(e, sugs),
+      hasSug: sugs.length > 0, sugId: sugs.length ? 'sug-' + s.sug : '',
+      sugs: sugs.map((g, i) => ({ ...g, id: 'sug-' + i, on: i === s.sug, bg: i === s.sug ? '#2C3038' : 'transparent', fg: i === s.sug ? '#F7D774' : '#F1F3F5', hold: (e) => e.preventDefault(), pick: () => this.fill(g.full) })), send: () => this.run(s.cmd),
+      quickFg: running ? '#F1F3F5' : '#949CA9',
+      quick: [['Day', 'time set day'], ['Night', 'time set night'], ['Clear sky', 'weather clear'], ['Rain', 'weather rain'], ['Save point', 'save-all'], ['Pre-gen map', 'chunky start']].map(([name, c]) => ({ name, run: () => this.run(c) })),
+      mods: s.mods.map((m, i) => ({ ...m, fg: m.on ? '#F1F3F5' : '#949CA9', label: m.on ? 'On' : 'Off', aria: 'Turn ' + m.name + (m.on ? ' off' : ' on'), bg: m.on ? '#7FE0D4' : '#2C3038', tx: m.on ? '#0E2B2A' : '#F1F3F5', flip: () => this.setState({ mods: s.mods.map((x, j) => (j === i ? { ...x, on: !x.on } : x)) }) })),
+      kinds: ['Mods', 'Datapacks'].map((name) => ({ name, on: s.kind === name, bg: s.kind === name ? '#F7D774' : '#2C3038', fg: s.kind === name ? '#1B1D22' : '#F1F3F5', pick: () => this.setState({ kind: name }) })),
+      showMods: s.kind === 'Mods', showPacks: s.kind === 'Datapacks', packNote: s.packNote,
+      packs: s.packs.map((d, i) => {
+        const n = s.packs.length, swap = (j) => { const a = s.packs.slice(); [a[i], a[j]] = [a[j], a[i]]; this.setState({ packs: a, packNote: d.name + ' moved. ' + (running ? 'The new order is in use.' : 'Used at the next start.') }); };
+        return { ...d, fg: d.on ? '#F1F3F5' : '#949CA9', label: d.on ? 'On' : 'Off', aria: 'Turn ' + d.name + (d.on ? ' off' : ' on'), bg: d.on ? '#7FE0D4' : '#2C3038', tx: d.on ? '#0E2B2A' : '#F1F3F5', when: d.land ? 'Needs restart' : 'Applies now', whenFg: d.land ? '#B4BBC6' : '#7FE0D4',
+          first: i === 0, last: i === n - 1, upFg: i ? '#F1F3F5' : '#59616E', downFg: i < n - 1 ? '#F1F3F5' : '#59616E', upAria: 'Move ' + d.name + ' up', downAria: 'Move ' + d.name + ' down', up: () => i && swap(i - 1), down: () => i < n - 1 && swap(i + 1),
+          flip: () => this.setState({ packs: s.packs.map((x, j) => (j === i ? { ...x, on: !x.on } : x)), packNote: d.land ? (d.on ? 'Land already made keeps its shape, and the edge to new land can look cut.' : 'Only land nobody has visited will change. A backup is made first.') : d.name + (d.on ? ' is off. ' : ' is on. ') + (running ? 'No restart needed.' : 'Used at the next start.') }) };
+      }),
+      backup: () => this.setState({ asking: -1, backups: [{ when: 'Just now', why: 'Made by you' }, ...s.backups].slice(0, 6) }),
+      backups: s.backups.map((b, i) => { const a = s.asking === i && !running; return { ...b, asking: a, label: a ? 'Restore this' : 'Restore', bg: a ? '#F7D774' : '#2C3038', fg: a ? '#1B1D22' : running ? '#949CA9' : '#F1F3F5', cancel: () => this.setState({ asking: -1 }), ask: () => this.setState({ asking: a ? -1 : i }) }; }),
+      mem: s.mem, setMem: (e) => this.setState({ mem: +e.target.value }), memFg: s.mem > 10 ? '#F7D774' : '#B4BBC6',
+      memHint: s.mem > 10 ? 'That leaves little for Windows.' : s.mem < 4 ? 'Fine for vanilla, low for modpacks.' : 'Good for this laptop.',
+      view: s.view, setView: (e) => this.setState({ view: +e.target.value }),
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,153 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { createInterface } from 'node:readline'
+import { stripVTControlCharacters } from 'node:util'
+import type { LogLine } from '../shared/types.ts'
+import { UserError } from './errors.ts'
+
+const KEEP_LINES = 1000
+const LONG_LINE = 4000
+
+export interface RunnerOptions {
+  /** How long a stop may take before force stop is offered */
+  stuckAfterMs?: number
+}
+
+/** One Java process: starts it, reads its console, and stops it cleanly */
+export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [] }> {
+  status: 'stopped' | 'starting' | 'running' | 'stopping' = 'stopped'
+  phase = ''
+  progress: number | null = null
+  problem: string | null = null
+  stuck = false
+  readonly lines: LogLine[] = []
+
+  private child: ChildProcess | null = null
+  private count = 0
+  private stuckTimer: NodeJS.Timeout | undefined
+  private forced = false
+  private stuckAfterMs: number
+
+  constructor(options: RunnerOptions = {}) {
+    super()
+    this.stuckAfterMs = options.stuckAfterMs ?? 60_000
+    this.setMaxListeners(0)
+  }
+
+  get alive() {
+    return this.child !== null
+  }
+
+  private set(next: Partial<Pick<Runner, 'status' | 'phase' | 'progress' | 'problem' | 'stuck'>>) {
+    Object.assign(this, next)
+    this.emit('change')
+  }
+
+  say(text: string, kind: LogLine['kind'] = 'panel') {
+    const line = { n: ++this.count, text: text.slice(0, LONG_LINE), kind }
+    this.lines.push(line)
+    if (this.lines.length > KEEP_LINES) this.lines.shift()
+    this.emit('line', line)
+  }
+
+  start(java: string, args: string[], cwd: string) {
+    if (this.child) throw new UserError('This server is already on.', 409)
+    this.forced = false
+    // Outside Windows, Java needs a UTF-8 language setting to open folders with non-English names
+    const env = process.platform === 'win32' ? process.env : { ...process.env, LC_ALL: 'C.UTF-8' }
+    const child = spawn(java, args, { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    this.child = child
+    this.set({ status: 'starting', phase: 'Starting Java', progress: 5, problem: null, stuck: false })
+
+    // Without this, writing to a process that just died would take the whole panel down
+    child.stdin!.on('error', () => {})
+    for (const stream of [child.stdout!, child.stderr!]) {
+      createInterface({ input: stream, crlfDelay: Infinity }).on('line', (raw) => this.read(raw))
+    }
+
+    let failed: Error | null = null
+    child.on('error', (e) => {
+      failed = e
+      if (child.pid === undefined) this.finish(null, e)
+    })
+    child.on('close', (code) => this.finish(code, failed))
+  }
+
+  private read(raw: string) {
+    const text = stripVTControlCharacters(raw)
+    this.say(text, 'out')
+    if (this.status !== 'starting') return
+    // Chat cannot fake these, because nobody can be on before the server is ready
+    if (/\bDone \([\d.,]+ ?m?s\)!/.test(text)) return this.set({ status: 'running', phase: '', progress: null })
+    const area = /Preparing spawn area: (\d+)%/.exec(text)
+    if (area) return this.set({ phase: 'Almost ready', progress: 60 + Math.round(Number(area[1]) * 0.35) })
+    if (/Preparing level|Preparing start region|Loading \d+ persistent chunks/.test(text)) return this.set({ phase: 'Opening the world', progress: 55 })
+    if (/Starting minecraft server version/i.test(text)) return this.set({ phase: 'Loading the game', progress: 40 })
+    if (/Loading \d+ mods|Downloading|Applying patches|Unpacking/i.test(text) && (this.progress ?? 0) < 25) this.set({ phase: 'Preparing files', progress: 25 })
+  }
+
+  private finish(code: number | null, error: Error | null) {
+    if (!this.child) return
+    this.child = null
+    clearTimeout(this.stuckTimer)
+    const asked = this.status === 'stopping'
+    let problem: string | null = null
+    if (error) problem = `Java could not be started: ${error.message}`
+    else if (!asked && this.status === 'starting') problem = this.explain() ?? `The server closed while starting (code ${code}). The console shows why.`
+    else if (!asked && code !== 0) problem = this.explain() ?? `The server closed by itself (code ${code}). The console shows why.`
+    this.say(problem ?? (this.forced ? 'Server was force stopped.' : 'Server is off.'))
+    this.set({ status: 'stopped', phase: '', progress: null, stuck: false, problem })
+    this.emit('ended')
+  }
+
+  /** Common reasons a server does not start, in plain words */
+  private explain(): string | null {
+    const recent = this.lines.slice(-200).map((l) => l.text).join('\n')
+    if (/You need to agree to the EULA/i.test(recent)) return 'The Minecraft EULA has not been accepted for this server.'
+    if (/FAILED TO BIND TO PORT|Address already in use/i.test(recent)) return 'Another program is using this server’s port.'
+    if (/UnsupportedClassVersionError/.test(recent)) return 'This server needs a newer Java version.'
+    if (/Could not reserve enough space|Invalid maximum heap size/.test(recent)) return 'There is not enough free memory. Close some programs or give this server less memory.'
+    if (/OutOfMemoryError/.test(recent)) return 'The server ran out of memory. Give it more in Settings.'
+    if (/session\.lock|DirectoryLock/.test(recent)) return 'The world is open in another program. Close it and try again.'
+    return null
+  }
+
+  send(command: string) {
+    if (!this.child || this.status === 'stopping') throw new UserError('The server is off. Press Play first.', 409)
+    this.say(command, 'in')
+    this.child.stdin!.write(`${command}\n`)
+  }
+
+  stop() {
+    if (!this.child) throw new UserError('The server is already off.', 409)
+    if (this.status === 'stopping') return
+    this.set({ status: 'stopping', phase: 'Saving the world, then stopping', progress: null })
+    this.say('stop', 'in')
+    this.child.stdin!.write('stop\n')
+    this.stuckTimer = setTimeout(() => this.set({ stuck: true }), this.stuckAfterMs)
+  }
+
+  /** Ends Java at once. The world may lose its last few minutes */
+  kill() {
+    if (!this.child) throw new UserError('The server is already off.', 409)
+    this.forced = true
+    this.set({ status: 'stopping', phase: 'Force stopping' })
+    this.child.kill('SIGKILL')
+  }
+
+  /** Resolves once Java has ended, or after the time runs out */
+  ended(ms: number): Promise<boolean> {
+    if (!this.child) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        resolve(true)
+      }
+      const timer = setTimeout(() => {
+        this.off('ended', done)
+        resolve(false)
+      }, ms)
+      this.once('ended', done)
+    })
+  }
+}

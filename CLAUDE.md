@@ -1,0 +1,305 @@
+# mc-panel
+
+A local web panel for running Minecraft (Java Edition) servers on a laptop, controlled from a PC or phone at home.
+Goal: no switching between machines, no typing commands, no copying files across by hand.
+
+## Environment
+
+- Server machine: **Windows** laptop, i5 11th gen, 16 GB RAM, RTX 3060
+- Accessed from: a browser on the PC or phone, on the same LAN
+- User: the owner only, playing alone or with friends
+- UI language: English
+
+## Status
+
+Phase 1 is written and passes its automated tests, using stand-ins for the download sites and for the Minecraft server.
+**Still to do before Phase 2:** try it on the real Windows laptop with real Paper, Vanilla and Fabric servers, and fix what comes up.
+Places most likely to need changes: unpacking Java with Windows `tar.exe`, Paper's live API answers, the console lines that mean
+"ready" in newest versions, Thai text in the console, and what happens when the window is closed with X.
+
+## Read first
+
+- `docs/api-notes.md`: download sources, Java versions, world folder layout, letting friends in
+- `docs/design/`: the proposed screens as HTML source. Use them for layout, wording, colors and behavior, then build
+  them properly in React. Names and mods shown there are sample data
+
+## Stack
+
+- TypeScript everywhere, single repo
+- Web: Vite + React + Tailwind + TanStack Query. Small shared components are in `web/src/ui.tsx`
+- Backend: Node.js + Fastify, which also serves the built web app. One program on port 3000
+- Live console: SSE for output, plain POST for commands
+- Database: SQLite through Node's built-in `node:sqlite`, so nothing has to be compiled on Windows
+- Server code is TypeScript that Node runs directly: only syntax that can be erased (no enums or constructor properties)
+
+```
+mc-panel/
+├─ web/       web app
+├─ server/    backend
+├─ shared/    shared types
+├─ docs/      API notes and screen designs
+├─ data/      database, backups, Java (in .gitignore)
+└─ CLAUDE.md
+```
+
+Minecraft server folders live outside the repo in a configurable location, e.g. `D:\minecraft\`.
+
+## Roadmap
+
+Work one phase at a time. At the end of a phase, stop and let the owner try it before starting the next.
+
+### Phase 1: Create a server and play on it
+
+- [x] First-time password setup, and login
+- [x] Create a new server from the web: Vanilla, Paper, Fabric (pick a version; the panel downloads and installs it)
+- [x] Get the right Java for that Minecraft version automatically, kept inside the panel's own `data/` folder
+- [x] A screen where the user accepts the Minecraft EULA themselves
+- [x] One big **Play** button: start, show progress, and when ready show the address with a copy button
+- [x] Stop / restart / force stop
+- [x] Live console with command input
+- [x] Min/max RAM per server
+
+**Done when:** a server can be created from the PC and joined without touching the laptop.
+
+### Phase 2: Drag and drop, and backups
+
+- [ ] Drag a Server Pack (.zip) from the PC onto the page and unpack it as a new server
+- [ ] Drag .jar files onto the page to install mods/plugins; enable/disable each one
+- [ ] Datapacks: drag a .zip, turn on/off, change the order (see below). Modrinth search comes in Phase 3
+- [ ] Forge and NeoForge (the panel runs the installer)
+- [ ] World backups: manual, scheduled, keep the latest N
+- [ ] Automatic backup of world + mods + config before any mod, plugin or version change, with one-click undo
+- [ ] "Save this point": a named backup made from the phone while playing
+- [ ] Restore a world from a backup
+- [ ] Edit `server.properties` and mod/plugin config files, as a form or as text, with search across all files (see below)
+- [ ] "Make zip for friends": the mods friends must install, leaving out server-only ones
+- [ ] A page that explains how to let friends in from outside (see `docs/api-notes.md`)
+- [ ] Command suggestions in the console, including commands from mods and plugins (see below)
+- [ ] Starter mods/plugins added when a server is created, chosen by server type (see below)
+- [ ] Delete a server: move it to Trash, put it back, or delete it forever
+- [ ] Import an existing server by choosing its folder
+- [ ] Bring in a single-player or Essential world: drag the world folder as a .zip, fit it to the server type and version, and list the
+  mods it needs that are missing. Work on a copy
+- [ ] Second copy of the newest backup on another machine or drive (a shared folder on the PC, or an external drive). Check that the copy
+  is complete, and show clearly when the last good copy was made
+- [ ] Keep the laptop awake while a server is on, and warn when it runs on battery. Closing the lid must be set in Windows: explain how
+
+**Done when:** a Server Pack downloaded from CurseForge can be dragged in and played, and a restore has been tested successfully.
+Only move the real world in after this phase.
+
+### Phase 3: Convenience
+
+- [ ] Search and install mods/plugins from Modrinth, including required dependencies
+- [ ] Explain crashes: read the log and crash report, say which mod is the problem, and offer a fix or undo
+- [ ] Clone a server, and save one as a template for new servers
+- [ ] Tools page: best settings, find what's slow, try mod updates in a copy, check the connection, disk space (see below)
+- [ ] Map page: pre-generate with Chunky from buttons, and watch the land fill in (see below)
+- [ ] Machine status (CPU, RAM, disk), TPS and online players
+- [ ] Players page: who is on, invite, operator, game mode, teleport, kick, ban, items, lost items back (see below)
+- [ ] Quick buttons (time, weather)
+- [ ] Arclight as an extra server type (mods + plugins together), labelled "Experimental"
+- [ ] Discord webhook alerts: server crashed, backup failed, disk nearly full. Treat the webhook URL as a secret
+- [ ] Restart a server after a crash, and start the panel when the laptop boots
+
+### Later
+
+Live map (BlueMap/Dynmap), Discord, auto-stop when empty, Wake-on-LAN, player stats
+
+### Out of scope
+
+- CurseForge API: files are downloaded on the PC and dragged onto the page instead
+- Exposing the panel to the internet, or supporting multiple users
+
+## Rules that must not be broken
+
+### World data
+
+- Develop and test against **test servers only**. Never point at the real world
+- Never permanently delete a world. Before a restore, always move the current world aside first. Restore only while the server is stopped
+- Backup while running: `save-off` → `save-all flush` → wait for the save to finish → copy → `save-on`.
+  Always send `save-on`, even if the copy fails
+- Always take a backup before switching an existing server to Arclight, and keep the original server files
+- Deleting a server moves its whole folder to a `_trash` folder on the same drive. Only a stopped server can be deleted.
+  Its backups are kept with it. Nothing leaves Trash by itself. "Delete forever" shows the name and size and asks again
+- An imported server's folder belongs to the owner: also offer "Remove from panel", which leaves the files alone
+- Before any move or delete, check that the resolved path is a server folder the panel knows, never a drive root or parent
+- Skip `session.lock`; it is locked on Windows
+- World folders changed in Minecraft 26.1: one folder for everything. Older Paper worlds use three. Back up and restore
+  all of them together (see `docs/api-notes.md`)
+- Moving a world to a newer Minecraft version cannot be reversed. Force a backup first, and never open a world with an
+  older version than it was last used with
+- Automatic cleanup may delete only scheduled backups, never ones the user made or ones made before a change
+
+### Controlling Java
+
+- Run `java` directly, not through a `.bat`, and never use `shell: true`
+- Stop a server by sending `stop` to stdin, then wait. Force stop only when it hangs or the user asks
+- Before the backend exits, shut the game servers down cleanly
+- Before starting a server, check that its port is free, in case an old Java process is still running
+- Modern Forge/NeoForge has no directly runnable jar; use `win_args.txt` under `libraries/`
+- Fabric: `server.jar` in the folder is the vanilla one; run Fabric's own jar
+- Arclight: loads both `mods/` and `plugins/`, so show both in the UI. Start with Minecraft 1.21.1 and
+  offer only the loader/version combinations its official releases list. Check how each build is launched
+- Folders the panel creates use plain English letters, because Java may fail to open others. The shown name can be in Thai.
+  The main folder may still hold spaces or Thai letters
+
+### Settings and config files
+
+- Find files under `config/`, `plugins/*/`, `defaultconfigs/`, `kubejs/config/` and `<world>/serverconfig/`. Never offer files outside
+  the server folder. Skip binaries, very large files and anything holding secrets the owner did not open
+- `server.properties`: known keys get a friendly label, help text and limits. Unknown keys still appear, under their own name
+- Mod configs become forms automatically: true/false is a switch, numbers and text are fields, and comments in the file are the help text.
+  Forge/NeoForge TOML comments often state `Range:` and `Allowed Values:`; use them for limits and dropdowns
+- Start with `.properties`, `.toml`, `.json`, `.json5` and `.yml`. Anything else, or anything that fails to parse, opens as text
+- Change only the edited value in the original text. Keep comments, order and unknown keys; never rewrite the file from parsed data
+- Check that the result still parses before saving, and keep the previous copy so one file can be undone alone
+- Apply without a restart when it can be done, and label every setting "Applies now", "May apply now" or "Needs restart":
+  - `server.properties`: never expect a running server to reread it. Minecraft 1.21.9+ can change many settings live through the
+    Management Protocol (`minecraft:serversettings/<name>/set`: view and simulation distance, max players, difficulty, MOTD, allow flight,
+    allowlist, spawn protection and more). Older versions: only what has a command, such as `difficulty` and `whitelist on`
+  - The live change may not be saved to the file, so check, and write the file too. Keep the management port on localhost with its secret
+  - Forge/NeoForge TOML: these loaders watch the files and reload them, but each mod decides whether it uses the new value.
+    Look for the reload line in the log and say "May apply now". Some NeoForge 1.21.1 builds hang on stop after a live reload
+    (NeoForge issue 1626): test the installed version, and hold the change until restart if it hangs
+  - Paper plugins: use the plugin's own reload command if it has one. Never run `/reload`
+  - Fabric and everything else: assume a restart unless the mod documents a reload command
+- For "Needs restart", a running server may overwrite its files when it stops. Hold the change and write it after the server stops,
+  before the next start. Offer "Restart now", with a warning in chat if players are online
+- If a file changed on disk since it was opened, say so instead of overwriting it
+
+### Tools and best settings
+
+- Three presets: At home, Friends online, Heavy modpack. Show current value, suggested value and the reason, let each be unticked,
+  back up first, then apply together with one-click undo. The numbers in the design are starting points, not measurements:
+  keep them in one data file, vary them by server type, version and free memory, and adjust them after testing on the laptop
+- Never suggest memory that leaves Windows less than about 4 GB. Never suggest `online-mode=false`
+- Compression off is for LAN only. Turn it back on (`256`) when friends join over the internet
+- Speed mods, offered in this order. Check on Modrinth that a build exists for the exact loader and version:
+  - Always: Lithium (game logic), FerriteCore (memory), spark (finding lag), Chunky (land made ahead)
+  - Slow chunks: C2ME (now has separate Fabric and NeoForge builds; label NeoForge "Experimental"), ScalableLux (lighting)
+  - Big modpacks: ModernFix (start time and memory). Many mobs: ServerCore, with a warning that some options change gameplay
+  - Not together: Moonrise with C2ME or ScalableLux/Starlight
+  - Forge 1.20.1 and older need other builds or ports, so look them up instead of assuming
+  - Skip any that the modpack already includes. Paper needs none: tune chunk rates in `paper-global.yml`
+  - Back up first, add one at a time, and start the server between each
+- Find what's slow: use spark (`spark health`, `spark profiler start --timeout 30`). Offer to install it when missing. A normal report
+  is uploaded and anyone with the link can read it, so say that first, or save it to a file if the installed version can.
+  spark does not see the network: check disk reads, Wi-Fi or cable, and view distance separately
+- Try mod updates: clone, update the clone, start it on another port, look for errors, then stop it. Apply to the real server only
+  after the owner agrees. Do not run both at once if memory is short
+- Check the connection: is the port listening, is Java allowed in Windows Firewall on private networks, cable or Wi-Fi, version match.
+  Explain a firewall fix instead of changing it silently
+- Disk space: sizes of worlds, backups and Trash. Only suggest; the owner chooses what to remove
+- Compare before and after with the same test, and offer undo if it got worse
+
+### Datapacks
+
+- They belong to a world, not a server: `<world>/datapacks/`. They work on every server type. Show them beside mods
+- Accept a .zip or folder with `pack.mcmeta` at its top level. If it is one folder deeper, fix that. If the file is really a mod or a
+  resource pack, say so. Compare the pack's format numbers with the server version and warn when they do not match
+- Running server: `minecraft:reload`, then `datapack list`, `datapack enable "file/<name>" first|last|before|after`, `datapack disable`.
+  Put quotes around names and check them. On Paper always write `minecraft:reload`; the plain `/reload` restarts plugins
+- After every change read the log. A broken pack can make the whole reload fail and keep the old data: say which pack, and switch it off
+- Order matters: the last one loaded wins, so the top of our list is loaded last
+- Enchantments, damage types and other dynamic registries need a real restart too: `/reload` looks fine but changes nothing. Inspect
+  the pack's folders to decide between "Applies now" and "Needs restart"
+- Packs that change land or add dimensions (look for `worldgen` or `dimension` in their data) also need one and affect only new land.
+  Back up first, and warn before turning one off or removing it, because the world may then not open correctly
+- Offer datapacks on the New server page too, since land packs are best added before the world exists
+- If a server does not start because of a pack, offer a start in safe mode (`--safeMode` loads only the vanilla pack)
+
+### Starter mods
+
+Every new server gets a starter set. Ticked ones are installed unless the owner unticks them.
+
+| Type | Ticked | Offered |
+|---|---|---|
+| Fabric | Fabric API, Lithium, FerriteCore, spark, Chunky | C2ME, ScalableLux |
+| NeoForge | Lithium, FerriteCore, spark, Chunky | ModernFix, C2ME (Experimental) |
+| Forge | FerriteCore, spark, Chunky | ModernFix |
+| Paper | Chunky (newer Paper has spark built in) | LuckPerms, EssentialsX, CoreProtect |
+| Arclight | spark, Chunky | none until tested |
+| Vanilla | cannot load mods; suggest Fabric | |
+
+- Keep the lists in one editable data file, so the owner can add their own
+- Get files from Modrinth, for the exact loader and version, with required dependencies and hash check. If one has no build, skip it and
+  say so; never stop the server from being created, and never use a file for another version. Some plugins may not be on Modrinth:
+  then link to the official page and accept a dragged .jar
+- Server Pack or imported server: compare by mod ID with what is already there. Show only what is missing, ticked off by default,
+  because a pack may leave a mod out on purpose
+- If the first start fails, retry without the starter set to learn whether it was the cause, then say which one
+
+### Players
+
+- Known players come from `usercache.json`, `whitelist.json`, `ops.json` and `banned-players.json`. Track who is online from the console,
+  and confirm with `list` after the panel restarts. Use UUIDs as identity; names can change
+- Offline details: player files (NBT, gzip) and stats JSON. Before 26.1 they are in `<world>/playerdata` and `<world>/stats`;
+  from 26.1 in `<world>/players/data` and `<world>/players/stats`
+- Files are out of date while someone plays. For online players ask the server with `data get entity <name> ...`, and hide it from the console
+- Change things with commands while the server is on. While it is off, edit only the JSON lists, never the player files, except for a restore
+- "Invite" is the whitelist. If the whitelist is off, say that anyone can join and offer to turn it on
+- "Get lost items back": player offline only. Show the backup time and its items first. Keep the current file, then put back that one
+  player's file from the backup. Position, level and health go back with it, and items still lying in the world could end up doubled.
+  Some mods keep things elsewhere, such as backpacks or grave contents, so say what may be missing
+- Player names go into commands: accept only `^[A-Za-z0-9_]{3,16}$` plus names the server itself reported (Bedrock names through Floodgate
+  start with a dot). Never put other text into a command without checking it
+- Ban and restore ask first. Items show names, not Minecraft textures
+
+### Map and pre-generation
+
+- Control Chunky through the console: `chunky world`, `spawn` or `center`, `radius`, `start`, `pause`, `continue`, `cancel`.
+  If Chunky is missing, offer to install it. Get percent, speed and time left from its progress messages
+- Draw the map without any extra mod: each `.mca` region file begins with a 4096-byte table of 1024 entries, one per chunk.
+  A non-zero entry means that chunk is saved. Read only that header, read-only, and only for files that changed
+- The map can trail behind, because new chunks reach the disk when the server saves. Use Chunky's number for progress. Some saved
+  chunks at the edges are only partly made, so do not promise that every colored chunk is finished
+- Version 1: one color for "saved". Version 2: real land colors, from chunk data for new or changed regions, in a worker, cached as images
+- Show players and spawn. "Pause while someone is playing" and "Turn off when done" are done by the panel
+- Check free disk space before starting and pause when it runs low
+- Never offer `chunky trim` as a simple button: it deletes land. If added later, force a backup and show what will go
+- For a full 3D view, link to or embed BlueMap when it is installed
+
+### Console suggestions
+
+- Read the commands from the running server instead of hardcoding them. After it is ready, send `help`, then
+  `help <command>` for deeper levels, and parse the replies. Hide these requests and replies from the console view
+- Paper may replace `help` with its own paged version; try `minecraft:help`. Test on each server type first
+- Cache per server. Refresh when the Minecraft version, mods or plugins change. The list in `docs/design` is sample data
+- Fill in player names from who is online. Item and block names are not covered; a helper mod for that is a later idea
+
+### Security
+
+- Every API route requires login, except login itself and first-time password setup
+- First-time setup works only from the laptop itself (localhost). Store the password hashed
+- Uploads: validate file name and extension, limit size, and block zip entries that would escape the target folder
+- Never run a `.bat`, `.ps1` or `.exe` that came inside a zip
+- Downloads: use official sources, and verify the hash when one is provided
+- Never commit `data/`, `.env` or any secret
+
+## External sources
+
+Endpoints are in `docs/api-notes.md`. They were researched, not called, so make one real request to each before building
+on it. Paper's old v2 API is gone; use v3.
+
+## Server performance
+
+The owner has seen chunks load slower on a dedicated server than when hosting through Essential, so the panel should help here.
+
+- Sensible default RAM, e.g. 4–6 GB
+- Make `view-distance`, `simulation-distance` and `network-compression-threshold` easy to change
+- Offer `sync-chunk-writes=false` as an option, with a warning that a power cut could corrupt the world
+
+## Look and feel
+
+- Dark, easy to read, works on a phone, tap targets at least 44px high
+- Server status and the start/stop button visible on every page
+- Confirm anything hard to undo, such as force stop or restore
+- Error messages in plain English that say what happened and what to do next
+- No Minecraft textures, fonts or logos
+
+## How to work
+
+- Before each phase, propose a short plan and wait for the owner to agree
+- Test against a real server on Windows; a passing build is not enough
+- Commit in small pieces, one feature at a time
+- Talk to the owner in Thai; write code, comments and commits in English

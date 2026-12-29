@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Map and pre-generation</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+body{margin:0}
+a{color:#F7D774}a:hover{color:#FFE9A3}
+button,input,select{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #7FE0D4;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #1B1D22; color: #F1F3F5; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.5; display: flex; flex-wrap: wrap">
+<div style="flex: 3 1 520px; min-width: 0; background: #101216; display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box">
+<svg role="img" aria-label="{{mapLabel}}" viewBox="0 0 50 50" shape-rendering="crispEdges" style="width: 100%; max-width: 850px; display: block; background: #1B1D22">
+<path d="{{ grid }}" fill="none" stroke="#2C3038" stroke-width="0.06"></path>
+<sc-for list="{{ layers }}" as="l" hint-placeholder-count="6"><path d="{{ l.d }}" fill="{{ l.c }}"></path></sc-for>
+<path d="{{ hot }}" fill="#F7D774"></path>
+<path d="{{ area }}" fill="none" stroke="#F7D774" stroke-width="0.22"></path>
+<path d="M24.500 24.500h1v1h-1z" fill="#FFFFFF" stroke="#14161A" stroke-width="0.2"></path>
+</svg>
+</div>
+
+<main style="flex: 1 1 380px; min-width: 0; padding: 24px 36px 32px; box-sizing: border-box; display: flex; flex-direction: column; gap: 22px">
+<div><a href="Main.dc.html" style="display: inline-flex; align-items: center; min-height: 44px">Back to Modpack night</a><h1 style="margin: 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 40px; line-height: 1.15">Map</h1><p style="margin: 6px 0 0; color: #D5DAE1">Colored land is saved on disk and loads fast. Dark land still has to be made.</p></div>
+
+<div><label for="rad" style="display: flex; justify-content: space-between; font-weight: 600"><span>Make land around spawn</span><span>{{radius}} blocks out</span></label><input id="rad" type="range" min="500" max="3500" step="500" value="{{ radius }}" onChange="{{ setRadius }}" disabled="{{ locked }}" style="width: 100%; min-height: 44px; accent-color: #F7D774"><p style="margin: 0; color: #B4BBC6">{{size}}</p></div>
+
+<div><label for="dim" style="font-weight: 600">World</label><select id="dim" disabled="{{ locked }}" style="display: block; width: 100%; min-height: 48px; margin-top: 8px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 14px"><option>Overworld</option><option>Nether</option><option>End</option></select></div>
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label style="display: flex; gap: 12px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ calm }}" onChange="{{ setCalm }}" style="width: 22px; height: 22px; margin: 0; accent-color: #F7D774">Pause while someone is playing</label>
+<label style="display: flex; gap: 12px; align-items: center; min-height: 44px"><input type="checkbox" checked="{{ off }}" onChange="{{ setOff }}" style="width: 22px; height: 22px; margin: 0; accent-color: #F7D774">Turn the server off when done</label>
+</div>
+
+<div style="margin-top: auto; display: flex; flex-direction: column; gap: 14px">
+<div aria-live="polite" style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px"><strong style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 44px; line-height: 1.1">{{pct}}%</strong><span style="color: #D5DAE1; text-align: right">{{status}}</span></div>
+<div style="height: 14px; background: #2C3038"><div style="height: 14px; background: #7FE0D4; width: {{pct}}%"></div></div>
+<div style="display: flex; gap: 8px"><button type="button" onClick="{{ go }}" style="flex: 1; border: 0; background: {{goBg}}; color: {{goFg}}; min-height: 60px; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 22px">{{goLabel}}</button>
+<sc-if value="{{ locked }}" hint-placeholder-val="{{ false }}"><button type="button" onClick="{{ cancel }}" style="border: 0; background: #2C3038; color: #F1F3F5; min-height: 60px; padding: 0 22px; font-weight: 600">Cancel</button></sc-if></div>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+// Sample land. The real page reads which chunks exist from the world's region files.
+const N = 50, BLOCKS = 160, COLORS = ['#2F6E96', '#4B9CC4', '#E8D08A', '#4E9A4F', '#2F6F3C', '#9AA3AD'];
+const rnd = (x, y) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+const smooth = (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), v = b * b * (3 - 2 * b);
+  return (rnd(i, j) * (1 - u) + rnd(i + 1, j) * u) * (1 - v) + (rnd(i, j + 1) * (1 - u) + rnd(i + 1, j + 1) * u) * v; };
+const LAND = Array.from({ length: N * N }, (_, i) => { const x = i % N, y = Math.floor(i / N), h = smooth(x / 11 + 3, y / 11 + 8) * 0.7 + smooth(x / 4, y / 4) * 0.3; return h < 0.3 ? 0 : h < 0.4 ? 1 : h < 0.45 ? 2 : h < 0.58 ? 3 : h < 0.7 ? 4 : 5; });
+const VISITED = LAND.map((_, i) => { const x = i % N - 25, y = Math.floor(i / N) - 25; return Math.hypot(x, y) < 4 + smooth(i % N / 3, Math.floor(i / N) / 3) * 5 || (Math.abs(y - x * 0.4) < 1.6 && x > 0 && x < 17); });
+const box = (i) => 'M' + (i % N) + ' ' + Math.floor(i / N) + 'h1v1h-1z';
+function plan(radius) {
+  const r = radius / BLOCKS, out = [];
+  for (let i = 0; i < N * N; i++) { const x = i % N + 0.5 - 25, y = Math.floor(i / N) + 0.5 - 25; if (Math.abs(x) < r && Math.abs(y) < r) out.push(i); }
+  const rank = (i) => { const gx = Math.floor((i % N - 25) / 4) + 0.5, gy = Math.floor((Math.floor(i / N) - 25) / 4) + 0.5; return Math.max(Math.abs(gx), Math.abs(gy)) * 100 + (Math.atan2(gy, gx) + Math.PI) * 10; };
+  return out.map((i) => [rank(i), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[1]);
+}
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { radius: 2000, mode: 'idle', at: 0, have: VISITED, queue: plan(2000), calm: true, off: false }; }
+  componentWillUnmount() { clearInterval(this.timer); }
+  run() {
+    clearInterval(this.timer);
+    this.setState({ mode: 'run' });
+    this.timer = setInterval(() => this.setState((s) => {
+      const next = Math.min(s.at + 6, s.queue.length), have = s.have.slice();
+      for (let k = s.at; k < next; k++) have[s.queue[k]] = true;
+      if (next >= s.queue.length) clearInterval(this.timer);
+      return { have, at: next, mode: next >= s.queue.length ? 'done' : 'run' };
+    }), 90);
+  }
+  renderVals() {
+    const s = this.state, m = s.mode, side = Math.round(s.radius * 2 / 16), chunks = side * side, r = s.radius / BLOCKS;
+    const layers = COLORS.map((c, t) => ({ c, d: LAND.reduce((d, v, i) => (v === t && s.have[i] ? d + box(i) : d), '') || 'M0 0' }));
+    const ready = s.queue.filter((i) => s.have[i]).length, pct = Math.floor(ready / s.queue.length * 100);
+    const lines = []; for (let i = 0; i <= N; i += 5) lines.push('M' + i + ' 0V' + N + 'M0 ' + i + 'H' + N);
+    return {
+      layers, grid: lines.join(''), area: 'M' + (25 - r) + ' ' + (25 - r) + 'h' + 2 * r + 'v' + 2 * r + 'h' + -2 * r + 'z',
+      hot: m === 'run' ? s.queue.slice(Math.max(0, s.at - 6), s.at).map(box).join('') || 'M0 0' : 'M0 0',
+      mapLabel: 'World map seen from above, ' + pct + ' percent of the chosen area is ready',
+      radius: s.radius, setRadius: (e) => { const v = +e.target.value; this.setState({ radius: v, queue: plan(v), at: 0, mode: 'idle' }); },
+      size: 'About ' + chunks.toLocaleString('en-US') + ' chunks. Chunks you already have are skipped.',
+      locked: m === 'run' || m === 'pause', calm: s.calm, setCalm: (e) => this.setState({ calm: e.target.checked }), off: s.off, setOff: (e) => this.setState({ off: e.target.checked }),
+      pct, status: m === 'run' ? 'Making land' : m === 'pause' ? 'Paused. Progress is kept' : m === 'done' ? 'Done' : 'of this area is ready',
+      goLabel: m === 'run' ? 'Pause' : m === 'pause' ? 'Continue' : m === 'done' ? 'All done' : 'Start', goBg: m === 'run' || m === 'done' ? '#3A404A' : '#F7D774', goFg: m === 'run' || m === 'done' ? '#F1F3F5' : '#1B1D22',
+      go: () => { if (m === 'run') { clearInterval(this.timer); this.setState({ mode: 'pause' }); } else if (m !== 'done') this.run(); },
+      cancel: () => { clearInterval(this.timer); this.setState({ mode: 'idle', at: 0 }); },
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New server</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#F7D774}a:hover{color:#FFE9A3}
+button,input,select{font:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #7FE0D4;outline-offset:2px}
+</style>
+</helmet>
+<div style="min-height: 100vh; box-sizing: border-box; background: #1B1D22; color: #F1F3F5; font-family: 'IBM Plex Sans', system-ui, sans-serif; font-size: 16px; line-height: 1.5; padding: 32px 40px 48px">
+<div style="max-width: 1160px; margin: 0 auto; display: flex; flex-direction: column; gap: 32px">
+<div><a href="Main.dc.html" style="display: inline-flex; align-items: center; min-height: 44px">Back to servers</a>
+<h1 style="margin: 4px 0 0; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 44px; line-height: 1.15">New server</h1></div>
+
+<div style="border: 2px dashed #7FE0D4; padding: 24px 28px; display: flex; flex-wrap: wrap; gap: 12px 32px; align-items: center; justify-content: space-between">
+<div><strong style="font-weight: 600; font-size: 20px">Have a Server Pack? Drop the .zip here</strong><div style="color: #D5DAE1">Download it on this PC, then drag it in. The type and version are read from the pack.</div></div>
+<button type="button" style="border: 0; background: #2C3038; color: #F1F3F5; min-height: 48px; padding: 0 22px; font-weight: 600">Choose file</button>
+</div>
+
+<div style="display: flex; flex-wrap: wrap; gap: 40px 56px">
+<div style="flex: 3 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 28px">
+<fieldset style="border: 0; margin: 0; padding: 0"><legend style="font-weight: 600; font-size: 20px; padding: 0 0 12px">Or start fresh. What will you play?</legend>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 8px">
+<sc-for list="{{ types }}" as="t" hint-placeholder-count="6">
+<button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="text-align: left; border: 0; background: {{ t.bg }}; color: {{ t.fg }}; padding: 16px 18px; min-height: 104px; display: flex; flex-direction: column; gap: 4px; justify-content: flex-start"><strong style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 22px">{{ t.name }}</strong><span style="font-size: 15px">{{ t.why }}</span></button>
+</sc-for>
+</div></fieldset>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 20px">
+<div><label for="nm" style="font-weight: 600">Name</label><input id="nm" value="Survival" style="display: block; width: 100%; box-sizing: border-box; min-height: 48px; margin-top: 8px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 14px"></div>
+<div><label for="ver" style="font-weight: 600">Minecraft version</label><select id="ver" value="{{ ver }}" onChange="{{ setVer }}" style="display: block; width: 100%; min-height: 48px; margin-top: 8px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 14px"><sc-for list="{{ versions }}" as="v" hint-placeholder-count="3"><option value="{{ v }}">{{ v }}</option></sc-for></select></div>
+<div><label for="seed" style="font-weight: 600">World seed, optional</label><input id="seed" placeholder="Random" style="display: block; width: 100%; box-sizing: border-box; min-height: 48px; margin-top: 8px; border: 2px solid #59616E; background: #101216; color: #F1F3F5; padding: 0 14px"></div>
+</div>
+<fieldset style="border: 0; margin: 0; padding: 0"><legend style="font-weight: 600; font-size: 20px; padding: 0">{{packTitle}}</legend>
+<p style="margin: 2px 0 8px; color: #B4BBC6">{{packNote}}</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 4px 20px">
+<sc-for list="{{ pack }}" as="m" hint-placeholder-count="4"><label style="display: flex; gap: 12px; align-items: flex-start; min-height: 52px; padding: 4px 0; box-sizing: border-box"><input type="checkbox" checked="{{ m.on }}" onChange="{{ m.flip }}" style="width: 22px; height: 22px; flex: none; margin: 1px 0 0; accent-color: #F7D774"><span style="line-height: 1.35"><span style="font-weight: 600">{{ m.name }}</span><span style="display: block; color: #B4BBC6; font-size: 15px">{{ m.why }}</span></span></label></sc-for>
+</div></fieldset>
+</div>
+
+<aside style="flex: 1 1 300px; background: #14161A; padding: 28px; box-sizing: border-box; display: flex; flex-direction: column; gap: 18px; align-self: flex-start">
+<h2 style="margin: 0; font-size: 20px; font-weight: 600">What happens next</h2>
+<ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; color: #D5DAE1">
+<li>Download {{typeName}} {{ver}}</li>
+<li>Get Java {{java}} if the laptop doesn't have it</li>
+<li>Set memory to {{mem}} GB</li>
+<li>{{packStep}}</li>
+</ol>
+<p style="margin: 0; color: #D5DAE1">{{friends}}</p>
+<label style="display: flex; gap: 12px; align-items: flex-start; min-height: 44px"><input type="checkbox" checked="{{ eula }}" onChange="{{ setEula }}" style="width: 22px; height: 22px; flex: none; margin: 1px 0 0; accent-color: #F7D774"><span>I have read and accept the <a href="https://aka.ms/MinecraftEULA">Minecraft EULA</a></span></label>
+<button type="button" disabled="{{ locked }}" style="border: 0; background: {{goBg}}; color: {{goFg}}; min-height: 60px; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 22px">Create server</button>
+</aside>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":940}}'>
+// name, what it does, ticked at the start
+const MODS = { lith: ['Lithium', 'Faster game logic', true], fer: ['FerriteCore', 'Uses less memory', true], spark: ['spark', 'Finds what is slow', true], chunky: ['Chunky', 'Makes land ahead', true], api: ['Fabric API', 'Most mods need it', true], c2me: ['C2ME', 'Faster chunks', false], c2neo: ['C2ME', 'Faster chunks. Experimental', false], lux: ['ScalableLux', 'Faster lighting', false], fix: ['ModernFix', 'Faster start for big packs', false], perms: ['LuckPerms', 'Who can use what', false], ess: ['EssentialsX', '/home, /tpa and /spawn', false], core: ['CoreProtect', 'Undo griefing', false] };
+const PACKS = { Vanilla: [], Paper: ['chunky', 'perms', 'ess', 'core'], Fabric: ['api', 'lith', 'fer', 'spark', 'chunky', 'c2me', 'lux'], NeoForge: ['lith', 'fer', 'spark', 'chunky', 'fix', 'c2neo'], Forge: ['fer', 'spark', 'chunky', 'fix'], Arclight: ['spark', 'chunky'] };
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { type: 'Paper', ver: '26.2', eula: false, picks: {} }; }
+  renderVals() {
+    const s = this.state, modern = ['26.2', '1.21.1'];
+    const all = [
+      { name: 'Vanilla', why: 'The plain game', v: modern },
+      { name: 'Paper', why: 'Plugins, runs smoothly', v: modern },
+      { name: 'Fabric', why: 'Light mods', v: modern },
+      { name: 'NeoForge', why: 'Newer modpacks', v: modern },
+      { name: 'Forge', why: 'Older modpacks', v: ['1.20.1', '1.21.1'] },
+      { name: 'Arclight', why: 'Mods and plugins. Experimental', v: ['1.21.1'] },
+    ];
+    const cur = all.find((t) => t.name === s.type), mods = !['Vanilla', 'Paper'].includes(s.type);
+    const pack = PACKS[s.type].map((k) => { const id = s.type + k, on = s.picks[id] ?? MODS[k][2]; return { name: MODS[k][0], why: MODS[k][1], on, flip: () => this.setState({ picks: { ...s.picks, [id]: !on } }) }; });
+    const n = pack.filter((m) => m.on).length, word = s.type === 'Paper' ? 'plugin' : 'mod';
+    return {
+      types: all.map((t) => ({ ...t, on: t.name === s.type, bg: t.name === s.type ? '#F7D774' : '#2C3038', fg: t.name === s.type ? '#1B1D22' : '#F1F3F5', pick: () => this.setState({ type: t.name, ver: t.v.includes(s.ver) ? s.ver : t.v[0] }) })),
+      versions: cur.v, ver: s.ver, setVer: (e) => this.setState({ ver: e.target.value }),
+      typeName: s.type, java: s.ver.startsWith('26') ? '25' : s.ver === '1.20.1' ? '17' : '21', mem: mods ? 6 : 4,
+      pack, packTitle: 'Starter ' + word + 's',
+      packNote: s.type === 'Vanilla' ? 'Vanilla cannot use mods. Pick Fabric for the same game with these speed-ups. Friends still join with the normal game.' : s.type === 'Paper' ? 'Paper is already fast and has spark built in.' : 'Only the server needs these. Friends install nothing for them.',
+      packStep: n ? 'Add ' + n + ' starter ' + word + (n === 1 ? '' : 's') : 'Add no starter ' + word + 's',
+      friends: s.type === 'Fabric' ? 'Friends join with the normal game until you add mods with new blocks or items.' : mods ? 'Friends need the same mods. You can make them a zip later.' : 'Friends join with the normal game. Nothing to install.',
+      eula: s.eula, setEula: (e) => this.setState({ eula: e.target.checked }), locked: !s.eula,
+      goBg: s.eula ? '#F7D774' : '#3A404A', goFg: s.eula ? '#1B1D22' : '#C3C9D2',
+    };
+  }
+}
+</script>
+</body>
+</html>

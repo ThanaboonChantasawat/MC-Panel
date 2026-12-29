@@ -1,0 +1,213 @@
+import { useMutation } from '@tanstack/react-query'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import type { LogLine, Machine, ServerInfo } from '../../shared/types.ts'
+import { api } from './api.ts'
+import { useConsole } from './live.ts'
+import { BlockBar, Button, copyText, Problem } from './ui.tsx'
+
+export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric' }
+
+function lastPlayed(when: string | null) {
+  if (!when) return 'Not played yet.'
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(when).setHours(0, 0, 0, 0)) / 86_400_000)
+  const say = new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-days, 'day')
+  return `Last played ${say}.`
+}
+
+function statusText(s: ServerInfo) {
+  if (s.status === 'running') return 'On. You can join now.'
+  if (s.status === 'stopped') return `Off. ${lastPlayed(s.lastPlayed)}`
+  if (s.status === 'failed') return 'Not installed yet.'
+  return s.phase
+}
+
+function Address({ server, machine }: { server: ServerInfo; machine?: Machine }) {
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const t = setTimeout(() => setCopied(false), 2500)
+    return () => clearTimeout(t)
+  }, [copied])
+  const address = `${machine?.addresses[0] ?? 'localhost'}:${server.port}`
+  return (
+    <button type="button" onClick={async () => setCopied(await copyText(address))} className="min-h-16 border-2 border-edge px-5 py-1.5 text-left">
+      <span aria-live="polite" className="block text-sm text-dim">{copied ? 'Copied' : 'Copy address'}</span>
+      <span className="font-mono text-lg font-medium">{address}</span>
+    </button>
+  )
+}
+
+const LINE_COLORS: Record<LogLine['kind'], string> = { out: 'text-soft', in: 'text-play', panel: 'text-good' }
+
+function Console({ server }: { server: ServerInfo }) {
+  const lines = useConsole(server.id)
+  const [text, setText] = useState('')
+  const past = useRef<string[]>([])
+  const at = useRef(0)
+  const box = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const on = server.status === 'running' || server.status === 'starting'
+
+  // Stay at the newest line, unless the reader has scrolled up
+  useLayoutEffect(() => {
+    if (follow.current && box.current) box.current.scrollTop = box.current.scrollHeight
+  }, [lines])
+
+  const send = useMutation({ mutationFn: (c: string) => api.command(server.id, c) })
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const c = text.trim()
+    if (!c || !on) return
+    past.current = [...past.current.filter((x) => x !== c), c].slice(-50)
+    at.current = past.current.length
+    follow.current = true
+    setText('')
+    send.mutate(c)
+  }
+  const recall = (e: KeyboardEvent) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+    e.preventDefault()
+    at.current = Math.max(0, Math.min(past.current.length, at.current + (e.key === 'ArrowUp' ? -1 : 1)))
+    setText(past.current[at.current] ?? '')
+  }
+
+  return (
+    <section aria-label="Console" className="flex min-h-96 flex-1 flex-col bg-well">
+      <div
+        ref={box} tabIndex={0} role="log" aria-label="Server messages"
+        onScroll={(e) => (follow.current = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}
+        className="min-h-0 flex-[1_1_20rem] overflow-y-auto p-5 font-mono text-sm leading-relaxed wrap-anywhere"
+      >
+        {lines.length === 0 && <p className="text-dim">Messages from the server show up here.</p>}
+        {lines.map((l) => (
+          <div key={l.n} className={`whitespace-pre-wrap ${/\/(WARN|ERROR|FATAL)\]|\b(WARN|ERROR)\]:/.test(l.text) && l.kind === 'out' ? 'text-bad-ink' : LINE_COLORS[l.kind]}`}>
+            {l.kind === 'in' ? `> ${l.text}` : l.text}
+          </div>
+        ))}
+      </div>
+      {send.error && <p role="alert" className="px-5 pb-3 text-bad-ink">{send.error.message}</p>}
+      <form onSubmit={submit} className="flex border-t-2 border-raised">
+        <input
+          aria-label="Command" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={recall} disabled={!on} maxLength={500}
+          placeholder={on ? 'Type a command' : 'Press Play to type commands'} autoComplete="off" autoCapitalize="off" spellCheck={false}
+          className="min-h-13 min-w-0 flex-1 bg-transparent px-5 font-mono placeholder:text-dim"
+        />
+        <Button type="submit" disabled={!on}>Send</Button>
+      </form>
+    </section>
+  )
+}
+
+function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }) {
+  const [name, setName] = useState(server.name)
+  const [min, setMin] = useState(server.minRam)
+  const [max, setMax] = useState(server.maxRam)
+  const limit = machine?.maxServerGb ?? server.maxRam
+  const save = useMutation({ mutationFn: () => api.update(server.id, { name, minRam: min, maxRam: max }) })
+  const changed = name.trim() !== server.name || min !== server.minRam || max !== server.maxRam
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    save.mutate()
+  }
+  const slider = (label: string, value: number, set: (n: number) => void, help: string) => (
+    <label className="block font-semibold">
+      <span className="flex justify-between"><span>{label}</span><span>{value} GB</span></span>
+      <input type="range" min={1} max={limit} value={value} onChange={(e) => set(Number(e.target.value))} className="min-h-11 w-full accent-play" />
+      <span className="block font-normal text-dim">{help}</span>
+    </label>
+  )
+  return (
+    <form onSubmit={submit} className="flex max-w-3xl flex-col gap-8">
+      <label className="font-semibold">
+        Name in the panel
+        <input className="field" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <div className="grid gap-8 md:grid-cols-2 md:gap-12">
+        {slider('Most memory it may use', max, (n) => { setMax(n); setMin(Math.min(min, n)) }, `4 GB suits a few friends, 6 to 8 GB suits mods. This laptop has ${machine?.totalGb ?? '?'} GB.`)}
+        {slider('Memory at the start', min, (n) => { setMin(n); setMax(Math.max(max, n)) }, 'Can be lower. The server takes more when it needs it.')}
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-soft">
+        <dt className="text-dim">Folder</dt><dd className="font-mono text-[15px] wrap-anywhere">{server.folder}</dd>
+        <dt className="text-dim">Java</dt><dd>{server.java}</dd>
+        <dt className="text-dim">Port</dt><dd>{server.port}</dd>
+      </dl>
+      <Problem>{save.error?.message}</Problem>
+      <div className="flex flex-wrap items-center gap-4">
+        <Button type="submit" look="play" disabled={!changed || save.isPending}>Save</Button>
+        <p aria-live="polite" className="text-soft">{save.isSuccess && !changed ? 'Saved. ' : ''}Memory changes apply the next time the server starts.</p>
+      </div>
+    </form>
+  )
+}
+
+export function ServerPage({ server, machine }: { server: ServerInfo; machine?: Machine }) {
+  const [tab, setTab] = useState<'Console' | 'Settings'>('Console')
+  const [sure, setSure] = useState(false)
+  const act = useMutation({ mutationFn: (a: Parameters<typeof api.act>[1]) => api.act(server.id, a) })
+  const remove = useMutation({ mutationFn: () => api.remove(server.id) })
+  const { status } = server
+  const on = status === 'running'
+  const busy = status === 'starting' || status === 'stopping' || status === 'installing'
+  useEffect(() => setSure(false), [status])
+  useEffect(() => act.reset(), [status])
+
+  return (
+    <main className="flex min-w-0 flex-1 flex-col">
+      <header className="flex flex-wrap items-center gap-x-10 gap-y-5 px-5 pt-8 pb-6 md:px-10">
+        <div className="min-w-0 flex-[1_1_18rem]">
+          <h1 className="font-head text-4xl font-bold wrap-anywhere md:text-[44px] md:leading-tight">{server.name}</h1>
+          <p aria-live="polite" className="mt-1 text-lg text-soft">{statusText(server)}</p>
+        </div>
+        {on && <Address server={server} machine={machine} />}
+        {status === 'failed' ? (
+          <div className="flex flex-wrap gap-2">
+            <Button look="play" className="min-h-16 px-8 font-head text-2xl" onClick={() => act.mutate('retry')}>Try again</Button>
+            <Button className="min-h-16" onClick={() => remove.mutate()} disabled={remove.isPending}>Remove</Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {on && <Button className="min-h-16" onClick={() => act.mutate('restart')} disabled={act.isPending}>Restart</Button>}
+            <Button
+              look={on ? 'plain' : 'play'} disabled={busy || act.isPending} onClick={() => act.mutate(on ? 'stop' : 'start')}
+              className="min-h-16 min-w-48 font-head text-[28px] font-bold"
+            >
+              {on ? 'Stop' : status === 'installing' ? 'Installing' : status === 'starting' ? 'Starting' : status === 'stopping' ? 'Stopping' : 'Play'}
+            </Button>
+          </div>
+        )}
+      </header>
+
+      <div className="flex flex-col gap-5 px-5 md:px-10">
+        {server.progress !== null && busy && <div className="pb-2"><BlockBar value={server.progress} label={server.phase} /></div>}
+        <Problem>{act.error?.message ?? remove.error?.message ?? server.problem}</Problem>
+        {status === 'starting' && !server.stuck && (
+          <p className="text-dim">The first start makes the world, so it can take a few minutes. If Windows Firewall asks on the laptop, allow Java on private networks.</p>
+        )}
+        {server.stuck && (
+          <div className="flex flex-wrap items-center gap-4 bg-side p-5">
+            <p className="flex-[1_1_18rem] text-soft">
+              {sure ? 'Force stop now? The world may lose the last few minutes.' : 'Stopping is taking a while. A big world can need several minutes to save.'}
+            </p>
+            {sure && <Button onClick={() => setSure(false)}>Keep waiting</Button>}
+            <Button look={sure ? 'bad' : 'plain'} onClick={() => (sure ? act.mutate('kill') : setSure(true))}>{sure ? 'Yes, force stop' : 'Force stop'}</Button>
+          </div>
+        )}
+      </div>
+
+      {status !== 'failed' && status !== 'installing' && (
+        <>
+          <div className="mt-5 flex gap-1 border-b-2 border-raised px-5 md:px-10">
+            {(['Console', 'Settings'] as const).map((t) => (
+              <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={`min-h-12 px-5 font-semibold ${tab === t ? 'bg-raised' : 'text-dim'}`}>
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col px-5 py-6 md:px-10">
+            {tab === 'Console' ? <Console server={server} /> : <Settings server={server} machine={machine} />}
+          </div>
+        </>
+      )}
+    </main>
+  )
+}

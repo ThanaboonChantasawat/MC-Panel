@@ -1,0 +1,208 @@
+import cookie from '@fastify/cookie'
+import statics from '@fastify/static'
+import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import { SERVER_TYPES, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
+import { Auth, COOKIE, isLocal, SESSION_DAYS } from './auth.ts'
+import { Db } from './db.ts'
+import { UserError } from './errors.ts'
+import { Manager } from './manager.ts'
+import type { RunnerOptions } from './runner.ts'
+import type { Urls } from './sources.ts'
+
+export interface AppOptions {
+  dataDir: string
+  webDir?: string
+  urls?: Urls
+  runner?: RunnerOptions
+}
+
+const text = (minLength: number, maxLength: number) => ({ type: 'string', minLength, maxLength })
+const body = (properties: Record<string, object>, required = Object.keys(properties)) => ({
+  body: { type: 'object', properties, required, additionalProperties: false },
+})
+const OPEN = new Set(['/api/session', '/api/setup', '/api/login'])
+
+export async function buildApp(options: AppOptions) {
+  const db = new Db(options.dataDir)
+  const auth = new Auth(db)
+  const manager = new Manager(db, options.dataDir, options.urls, options.runner)
+  // Close open live streams at once when the panel stops, instead of waiting for browsers to leave
+  const app = Fastify({ logger: false, forceCloseConnections: true, bodyLimit: 64 * 1024 })
+  await app.register(cookie)
+
+  app.setErrorHandler((error: Error & { validation?: unknown; statusCode?: number }, _req, reply) => {
+    if (error instanceof UserError) return reply.code(error.status).send({ message: error.message })
+    if (error.validation) return reply.code(400).send({ message: 'Some of what was sent is missing or not valid.' })
+    if (error.statusCode && error.statusCode < 500) return reply.code(error.statusCode).send({ message: error.message })
+    console.error(error)
+    return reply.code(500).send({ message: 'Something went wrong in the panel. Its window shows the details.' })
+  })
+
+  app.addHook('onRequest', async (req, reply) => {
+    reply.headers({
+      'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Referrer-Policy': 'same-origin',
+      'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'",
+    })
+    const route = req.url.split('?')[0]!
+    if (!route.startsWith('/api/')) return
+    // A page on another site must not be able to press buttons here
+    const origin = req.headers.origin
+    if (req.method !== 'GET' && origin && URL.parse(origin)?.host !== req.headers.host) throw new UserError('Request blocked.', 403)
+    if (!OPEN.has(route) && !auth.check(req.cookies[COOKIE])) throw new UserError('Please log in.', 401)
+  })
+
+  const remember = (reply: FastifyReply, token: string) =>
+    reply.setCookie(COOKIE, token, { path: '/', httpOnly: true, sameSite: 'strict', maxAge: SESSION_DAYS * 86_400 })
+
+  // Login
+
+  app.get('/api/session', async (req): Promise<Session> => {
+    const canSetUp = !auth.isSetUp && isLocal(req)
+    return { setUp: auth.isSetUp, loggedIn: auth.check(req.cookies[COOKIE]), canSetUp, defaultFolder: canSetUp ? manager.defaultRoot : null }
+  })
+
+  app.post<{ Body: { password: string; folder: string } }>('/api/setup', { schema: body({ password: text(8, 200), folder: text(1, 200) }) }, async (req, reply) => {
+    if (auth.isSetUp) throw new UserError('The panel is already set up.', 409)
+    if (!isLocal(req)) throw new UserError('Do the first setup on the computer the panel runs on.', 403)
+    await manager.setRoot(req.body.folder)
+    await auth.setPassword(req.body.password)
+    remember(reply, auth.newSession())
+    return { ok: true }
+  })
+
+  app.post<{ Body: { password: string } }>('/api/login', { schema: body({ password: text(1, 200) }) }, async (req, reply) => {
+    if (!auth.isSetUp) throw new UserError('Set up the panel first.', 409)
+    remember(reply, await auth.login(req.body.password, req.ip))
+    return { ok: true }
+  })
+
+  app.post('/api/logout', async (req, reply) => {
+    auth.logout(req.cookies[COOKIE])
+    reply.clearCookie(COOKIE, { path: '/' })
+    return { ok: true }
+  })
+
+  // Servers
+
+  app.get('/api/machine', async () => manager.machine())
+  app.get('/api/servers', async () => manager.list())
+
+  app.get<{ Params: { type: ServerType } }>('/api/versions/:type', async (req) => {
+    if (!SERVER_TYPES.includes(req.params.type)) throw new UserError('Unknown server type.', 404)
+    return manager.sources.versions(req.params.type)
+  })
+
+  app.post<{ Body: NewServer }>(
+    '/api/servers',
+    {
+      schema: body(
+        { name: text(1, 60), type: { enum: SERVER_TYPES }, version: text(1, 20), seed: text(0, 100), eula: { type: 'boolean' } },
+        ['name', 'type', 'version', 'eula'],
+      ),
+    },
+    async (req) => manager.create(req.body),
+  )
+
+  type ById = { Params: { id: string } }
+  const gb = { type: 'integer', minimum: 1, maximum: 1024 }
+  app.patch<ById & { Body: { name?: string; minRam?: number; maxRam?: number } }>(
+    '/api/servers/:id',
+    { schema: body({ name: text(1, 60), minRam: gb, maxRam: gb }, []) },
+    async (req) => manager.update(req.params.id, req.body),
+  )
+  app.delete<ById>('/api/servers/:id', async (req) => {
+    await manager.discard(req.params.id)
+    return { ok: true }
+  })
+
+  const actions: Record<string, (id: string) => unknown> = {
+    start: (id) => manager.start(id),
+    stop: (id) => manager.runner(id).stop(),
+    kill: (id) => manager.runner(id).kill(),
+    retry: (id) => manager.retry(id),
+    // Answer at once: saving a big world can take minutes, and progress is shown live
+    restart: (id) => {
+      manager.get(id)
+      if (!manager.runner(id).alive) throw new UserError('The server is off. Press Play instead.', 409)
+      manager.restart(id).catch((e) => manager.runner(id).say(e instanceof UserError ? e.message : String(e)))
+    },
+  }
+  app.post<{ Params: { id: string; action: string } }>('/api/servers/:id/:action', async (req) => {
+    const run = Object.hasOwn(actions, req.params.action) ? actions[req.params.action] : undefined
+    if (!run) throw new UserError('Unknown action.', 404)
+    await run(req.params.id)
+    return { ok: true }
+  })
+
+  app.post<ById & { Body: { command: string } }>('/api/servers/:id/command', { schema: body({ command: text(1, 500) }) }, async (req) => {
+    const command = req.body.command.trim().replace(/^\//, '')
+    if (!command || /[\r\n\0]/.test(command)) throw new UserError('Type one command at a time.')
+    const runner = manager.runner(req.params.id)
+    // Typing stop should behave like the button, or it would look like a crash
+    if (command.toLowerCase() === 'stop') runner.stop()
+    else runner.send(command)
+    return { ok: true }
+  })
+
+  // Live updates
+
+  function stream(req: FastifyRequest, reply: FastifyReply, subscribe: (send: (event: string, data: unknown) => void) => () => void) {
+    reply.hijack()
+    const res = reply.raw
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' })
+    const off = subscribe((event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+    const beat = setInterval(() => res.write(': still here\n\n'), 20_000)
+    req.raw.on('close', () => {
+      clearInterval(beat)
+      off()
+    })
+  }
+
+  app.get('/api/events', (req, reply) => {
+    stream(req, reply, (send) => {
+      const change = (s: ServerInfo) => send('server', s)
+      const gone = (id: string) => send('gone', id)
+      manager.on('change', change)
+      manager.on('gone', gone)
+      send('all', manager.list())
+      return () => {
+        manager.off('change', change)
+        manager.off('gone', gone)
+      }
+    })
+  })
+
+  app.get<ById>('/api/servers/:id/console', (req, reply) => {
+    const runner = manager.runner(req.params.id)
+    stream(req, reply, (send) => {
+      const line = (l: LogLine) => send('line', l)
+      runner.on('line', line)
+      send('history', runner.lines)
+      return () => runner.off('line', line)
+    })
+  })
+
+  // The website itself
+
+  if (options.webDir && existsSync(path.join(options.webDir, 'index.html'))) {
+    await app.register(statics, { root: options.webDir })
+  }
+  app.setNotFoundHandler((req, reply) => {
+    if (req.method === 'GET' && !req.url.startsWith('/api/') && !path.extname(req.url.split('?')[0]!) && options.webDir) return reply.sendFile('index.html')
+    return reply.code(404).send({ message: 'Not found.' })
+  })
+
+  return {
+    app,
+    manager,
+    async close() {
+      await manager.close()
+      await app.close()
+      db.close()
+    },
+  }
+}
