@@ -272,6 +272,96 @@ export interface Land {
   /** Pictures still to be drawn */
   drawing: number
 }
+export interface ModUpdate {
+  file: string
+  name: string
+  from: string
+  to: string
+  /** Modrinth's ID of the new version */
+  version: string
+}
+/** Trying mod updates in a copy of the server */
+export interface Trial {
+  state: 'working' | 'good' | 'bad'
+  text: string
+  updates: ModUpdate[]
+  /** The copy, while it exists */
+  copy: string | null
+  /** Errors in the copy's log that the start wrote */
+  errors: string[]
+  at: string
+  /** The updates are on the real server now */
+  applied: boolean
+}
+export interface Template {
+  id: string
+  name: string
+  type: ServerType
+  version: string
+}
+export interface PresetRow {
+  key: string
+  name: string
+  why: string
+  from: string
+  to: string
+  value: string
+  same: boolean
+}
+export interface Preset {
+  id: string
+  name: string
+  why: string
+  rows: PresetRow[]
+}
+export interface Advice {
+  text: string
+  bad: boolean
+}
+export interface Slow {
+  at: string
+  tps: number | null
+  ms: number | null
+  /** Percent of the memory it may use */
+  memory: number | null
+  /** Percent of the whole processor, by all programs */
+  cpu: number | null
+  /** How much of the time the main thread had work */
+  busy: number
+  view: number
+  /** Share of the work */
+  mods: { name: string; percent: number }[]
+  advice: Advice[]
+}
+export interface Check {
+  name: string
+  state: 'good' | 'warn' | 'bad'
+  text: string
+}
+export interface SpaceInfo {
+  rows: { name: string; size: number; about: string | null }[]
+  free: number | null
+}
+export interface ToolsInfo {
+  presets: Preset[]
+  /** When the settings before the last change can be put back */
+  undo: { at: string; name: string } | null
+  slow: { running: boolean; error: string | null; now: Slow | null; before: Slow | null }
+}
+export interface Crash {
+  problem: string
+  during: 'starting' | 'playing'
+  detail: string | null
+  /** sure: the log names it. Otherwise only its code was running */
+  suspects: { file: string; name: string; sure: boolean }[]
+  missing: { id: string; by: string; project: string | null; name: string }[]
+  /** A better amount of memory */
+  memory: number | null
+  /** The backup from before the last change, when it has not worked since */
+  undo: { id: string; name: string; made: string } | null
+  report: string | null
+  log: string[]
+}
 export interface Health {
   /** 20 is full speed */
   tps: number

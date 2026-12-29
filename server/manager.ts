@@ -5,7 +5,7 @@ import { mkdir, rm, statfs, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, Slow, ToolsInfo } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Commands } from './commands.ts'
 import { Players } from './players.ts'
@@ -13,6 +13,10 @@ import { healthOf } from './health.ts'
 import { LandMaker, Pictures } from './land.ts'
 import { Online } from './online.ts'
 import { Awake } from './awake.ts'
+import { copyServer } from './clone.ts'
+import { applyUpdates, findUpdates } from './updates.ts'
+import { explainCrash } from './crash.ts'
+import { checkConnection, findSlow, presets, PROPS, space } from './tools.ts'
 import { Copies } from './copies.ts'
 import { Configs } from './configs.ts'
 import { friendMods, friendsReadme, installMod, projectsHere } from './addons.ts'
@@ -21,7 +25,7 @@ import { Datapacks } from './datapacks.ts'
 import type { Db, ServerRow } from './db.ts'
 import { download } from './download.ts'
 import { messageOf, UserError } from './errors.ts'
-import { checkRoot, freeFolder, lanAddresses, portFree, readPort, setProperty, writeProperties } from './files.ts'
+import { checkRoot, freeFolder, lanAddresses, portFree, readPort, readProperty, setProperty, writeProperties } from './files.ts'
 import { runInstaller } from './installer.ts'
 import { JavaStore } from './java.ts'
 import { Mods } from './mods.ts'
@@ -57,8 +61,17 @@ interface Entry {
   safe: boolean
 }
 
-const hidden = (e: Entry) => e.row.state === 'trashed' || e.row.state === 'detached'
+const hidden = (e: Entry) => e.row.state === 'trashed' || e.row.state === 'detached' || e.row.state === 'template'
 
+/** What Best settings changed, to put it back */
+interface Undo {
+  at: string
+  name: string
+  minRam: number
+  maxRam: number
+  props: Record<string, string | null>
+  mods: string[]
+}
 const HOUR = 3_600_000
 const PLAYING = 'playing'
 const PLAN: BackupPlan = { every: 3, keep: 10 }
@@ -70,6 +83,9 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private runnerOptions: RunnerOptions
   private entries = new Map<string, Entry>()
   private closing = false
+  private trying = new Set<string>()
+  private watching = new Set<string>()
+  private slowError = new Map<string, string>()
   /** Off in tests, which should not hold the computer awake */
   keepAwake = false
   readonly backups: Backups
@@ -370,6 +386,11 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     const { row } = entry
     if (row.state === 'installing') throw new UserError('Wait until the installation has finished.', 409)
     if (row.state === 'ready') this.mustBeOff(entry)
+    await this.moveToTrash(entry)
+  }
+  private async moveToTrash(entry: Entry) {
+    const { row } = entry
+    const { id } = row
     await this.run(entry, 'Moving to Trash', async () => {
       const at = new Date().toISOString()
       const to = path.join(path.dirname(row.folder), '_trash', `${path.basename(row.folder)} ${Date.now()}`)
@@ -697,6 +718,226 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   async suggest(id: string, text: string) {
     const { commands, online } = this.entry(id)
     return commands.suggest(text, online.players.map((p) => p.name))
+  }
+
+  // Copies of whole servers
+
+  /** A template is a server without a world that is kept out of the list */
+  async copy(id: string, name: string, world: boolean, as: 'server' | 'template' = 'server'): Promise<ServerInfo> {
+    const entry = this.entries.get(id)
+    if (!entry || (hidden(entry) && entry.row.state !== 'template')) throw new UserError('That server does not exist.', 404)
+    name = name.trim()
+    if (!name) throw new UserError('Give it a name.')
+    if (entry.row.state !== 'template') this.mustBeOff(entry)
+    else if (entry.job) throw new UserError(`Wait a moment. ${entry.job.text}.`, 409)
+    const rows = [...this.entries.values()].map((e) => e.row)
+    const folder = freeFolder(as === 'template' ? path.join(this.root, '_templates') : this.root, name, rows.map((r) => r.folder))
+    const row: ServerRow = { ...entry.row, id: randomUUID(), name, folder, port: this.nextPort(), state: 'installing', problem: null, lastPlayed: null }
+    this.db.addServer(row)
+    const made = this.track(row)
+    if (as === 'template') this.entries.delete(row.id)
+    made.install = { phase: 'Copying', progress: 0 }
+    this.changed(made)
+    try {
+      await this.run(entry, 'Copying', (s) =>
+        copyServer(entry.row.folder, folder, row.port, world, { signal: s.signal, step: (text, f) => {
+          s.step(text, f)
+          made.install = { phase: text, progress: Math.round((f ?? 0) * 100) }
+          this.changed(made)
+        } }),
+      )
+    } catch (e) {
+      // Only what this copy made. The first server is somewhere else
+      await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+      this.entries.delete(row.id)
+      this.db.forget(row.id)
+      this.emit('gone', row.id)
+      throw e instanceof UserError ? e : new UserError('The copy was stopped, or a file could not be read. Nothing was changed.', 409)
+    }
+    made.install = null
+    row.state = as === 'template' ? 'template' : 'ready'
+    // It has a world from the first server, so changes to it deserve a backup too
+    if (world && as === 'server') this.db.set(`since:${row.id}`, new Date().toISOString())
+    this.db.saveServer(row)
+    this.entries.set(row.id, made)
+    this.changed(made)
+    return this.info(made)
+  }
+  templates(): Template[] {
+    return [...this.entries.values()].filter((e) => e.row.state === 'template').map(({ row }) => ({ id: row.id, name: row.name, type: row.type, version: row.version }))
+  }
+  /** Templates go to Trash like servers do */
+  async trashTemplate(id: string) {
+    const e = this.entries.get(id)
+    if (e?.row.state !== 'template') throw new UserError('That template does not exist.', 404)
+    await this.moveToTrash(e)
+  }
+
+  // Mod updates
+
+  async updates(id: string): Promise<{ updates: ModUpdate[]; unknown: number }> {
+    return findUpdates(this.modrinth, this.ready(id).row, this.mods(id))
+  }
+  trial(id: string): Trial | null {
+    const t = JSON.parse(this.db.get(`trial:${id}`) ?? 'null') as Trial | null
+    if (t?.copy && this.entries.get(t.copy)?.row.state !== 'ready' && t.state !== 'working') t.copy = null
+    // The panel was closed in the middle of it
+    if (t?.state === 'working' && !this.trying.has(id)) return { ...t, state: 'bad', text: 'The panel was closed before this finished. Try again.' }
+    return t
+  }
+  /** Copies the server, updates the copy, and starts it to see whether it comes up. The real server is only read */
+  async tryUpdates(id: string) {
+    const entry = this.ready(id)
+    this.mustBeOff(entry)
+    if (this.trying.has(id)) throw new UserError('This is already being tried.', 409)
+    this.trying.add(id)
+    const t: Trial = { state: 'working', text: 'Looking for updates', updates: [], copy: null, errors: [], at: new Date().toISOString(), applied: false }
+    const say = (change: Partial<Trial>) => this.db.set(`trial:${id}`, JSON.stringify(Object.assign(t, change)))
+    say({})
+    void (async () => {
+      const { updates } = await findUpdates(this.modrinth, entry.row, this.mods(id))
+      if (!updates.length) return say({ state: 'good', text: 'Every mod that Modrinth knows is up to date.' })
+      say({ text: 'Copying the server', updates })
+      const copy = await this.copy(id, `${entry.row.name} (trying updates)`, true)
+      say({ text: 'Updating the mods in the copy', copy: copy.id })
+      const c = this.entry(copy.id)
+      // The copy can be made again, so it needs no backup of its own
+      this.db.unset(`since:${copy.id}`)
+      await this.run(c, 'Updating mods', (s) => this.locked(c, () => applyUpdates(this.modrinth, c.row, this.mods(copy.id), updates, s)))
+      say({ text: 'Starting the copy' })
+      await this.start(copy.id)
+      const up = await this.settled(c, 15 * 60_000)
+      const lines = c.runner.lines.filter((l) => l.kind === 'out' && /\/(ERROR|FATAL)\]/.test(l.text)).map((l) => l.text.replace(/^(\[[^\]]*\] ?)+:? ?/, '').slice(0, 300))
+      const errors = [...new Set(lines)].slice(0, 12)
+      if (c.runner.alive) {
+        c.runner.stop()
+        await c.runner.ended(120_000)
+      }
+      if (up) say({ state: 'good', text: 'The copy started and stopped as it should.', errors })
+      else say({ state: 'bad', text: c.runner.problem ?? 'The copy did not start.', errors })
+    })().catch((e) => say({ state: 'bad', text: messageOf(e) })).finally(() => this.trying.delete(id))
+  }
+  /** True when the server came up, false when it ended or took too long */
+  private settled(entry: Entry, ms: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const { runner } = entry
+      const check = () => {
+        if (runner.status === 'starting') return
+        clearTimeout(timer)
+        runner.off('change', check)
+        resolve(runner.status === 'running')
+      }
+      const timer = setTimeout(() => {
+        runner.off('change', check)
+        resolve(false)
+      }, ms)
+      runner.on('change', check)
+      check()
+    })
+  }
+  async applyTrial(id: string) {
+    const entry = this.ready(id)
+    const t = this.trial(id)
+    if (t?.state !== 'good' || !t.updates.length || t.applied) throw new UserError('Try the updates in a copy first.', 409)
+    this.mustBeOff(entry)
+    // Always its own backup, so going back undoes exactly this
+    await this.run(entry, 'Getting the backup ready', (s) => this.backups.make(entry.row, entry.runner, 'change', 'Before updating mods', 'all', s))
+    await this.run(entry, 'Updating mods', (s) => this.locked(entry, () => applyUpdates(this.modrinth, entry.row, this.mods(id), t.updates, s)))
+    this.db.set(`trial:${id}`, JSON.stringify({ ...t, applied: true }))
+  }
+
+  // Tools
+
+  async tools(id: string): Promise<ToolsInfo> {
+    const { row } = this.ready(id)
+    const starters = row.type === 'vanilla' ? [] : (await this.modrinth.starter(row.type, row.version).catch(() => [])).filter((s) => s.ticked)
+    const undo = JSON.parse(this.db.get(`preset:${id}`) ?? 'null') as Undo | null
+    const slow = JSON.parse(this.db.get(`slow:${id}`) ?? '{}') as { now?: Slow; before?: Slow }
+    return {
+      presets: await presets(row, row.type === 'vanilla' ? null : this.mods(id), starters, this.machine().maxServerGb),
+      undo: undo && { at: undo.at, name: undo.name },
+      slow: { running: this.watching.has(id), error: this.watching.has(id) ? null : (this.slowError.get(id) ?? null), now: slow.now ?? null, before: slow.before ?? null },
+    }
+  }
+  async applyPreset(id: string, preset: string, keys: string[]): Promise<{ text: string }> {
+    const entry = this.ready(id)
+    const { row } = entry
+    this.mustBeOff(entry)
+    const plan = (await this.tools(id)).presets.find((p) => p.id === preset)
+    const rows = plan?.rows.filter((r) => keys.includes(r.key) && !r.same) ?? []
+    if (!plan || !rows.length) throw new UserError('Nothing to change.', 409)
+    await this.safety(entry, 'Before best settings')
+    const undo: Undo = { at: new Date().toISOString(), name: plan.name, minRam: row.minRam, maxRam: row.maxRam, props: {}, mods: [] }
+    const notes: string[] = []
+    try {
+      for (const r of rows) {
+        const prop = PROPS[r.key]
+        if (prop) {
+          undo.props[prop] = await readProperty(row.folder, prop)
+          await setProperty(row.folder, prop, r.value)
+        } else if (r.key === 'memory') this.update(id, { maxRam: Number(r.value), minRam: Math.min(row.minRam, Number(r.value)) })
+        else if (r.key === 'mods') {
+          await this.run(entry, 'Adding mods', ({ step }) => this.locked(entry, async () => {
+            for (const slug of r.value.split(',')) {
+              try {
+                undo.mods.push(...(await installMod(this.modrinth, row, this.mods(id), slug, step)).files)
+              } catch (e) {
+                notes.push(`${slug} was left out. ${messageOf(e)}`)
+              }
+            }
+          }))
+        }
+      }
+    } finally {
+      // Also after a stop halfway, so what was changed can go back
+      this.db.set(`preset:${id}`, JSON.stringify(undo))
+    }
+    return { text: [`Applied "${plan.name}".`, ...notes].join(' ') }
+  }
+  /** Puts back the settings from before, and turns off mods that were added. The world is not touched */
+  async undoPreset(id: string) {
+    const entry = this.ready(id)
+    this.mustBeOff(entry)
+    const undo = JSON.parse(this.db.get(`preset:${id}`) ?? 'null') as Undo | null
+    if (!undo) throw new UserError('There is nothing to undo.', 409)
+    for (const [k, v] of Object.entries(undo.props)) await setProperty(entry.row.folder, k, v ?? '')
+    this.update(id, { minRam: undo.minRam, maxRam: undo.maxRam })
+    if (undo.mods.length) {
+      const here = new Set((await this.mods(id).list()).filter((m) => m.on).map((m) => m.file))
+      for (const f of undo.mods) if (here.has(f)) await this.mods(id).set(f, false)
+    }
+    this.db.unset(`preset:${id}`)
+  }
+  /** Takes about half a minute, so the page asks for the result later */
+  findSlow(id: string) {
+    const { row, runner } = this.ready(id)
+    if (runner.status !== 'running') throw new UserError('Turn the server on first, and play while it is checked.', 409)
+    if (this.watching.has(id)) return
+    this.watching.add(id)
+    this.slowError.delete(id)
+    void findSlow(row, runner, this.machine().maxServerGb)
+      .then((now) => {
+        const old = JSON.parse(this.db.get(`slow:${id}`) ?? '{}') as { now?: Slow }
+        this.db.set(`slow:${id}`, JSON.stringify({ now, before: old.now }))
+      })
+      .catch((e) => this.slowError.set(id, messageOf(e)))
+      .finally(() => this.watching.delete(id))
+  }
+  checkConnection(id: string) {
+    const { row, runner } = this.ready(id)
+    return checkConnection(row, runner, this.java.find(row.java), lanAddresses()[0] ?? 'localhost')
+  }
+  async space(id: string) {
+    const { row } = this.ready(id)
+    const trash = (await this.listTrash()).reduce((n, t) => n + t.size, 0)
+    const f = await statfs(row.folder).catch(() => null)
+    return space(row, this.db, trash, f && f.bavail * f.bsize)
+  }
+  /** null when it did not crash */
+  async crash(id: string): Promise<Crash | null> {
+    const { row, runner } = this.ready(id)
+    if (runner.alive || !runner.problem || !runner.startedAt) return null
+    return explainCrash(row, row.type === 'vanilla' ? null : this.mods(id), this.modrinth, this.db, { problem: runner.problem, lines: runner.lastRun(), since: runner.startedAt }, this.machine().maxServerGb)
   }
 
   // Players

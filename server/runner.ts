@@ -35,6 +35,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   private stuckTimer: NodeJS.Timeout | undefined
   private forced = false
   private stuckAfterMs: number
+  startedAt = 0
   private asking = new Set<{ listen: Listen; hide: boolean; bare: boolean; got: string[]; done: () => void }>()
 
   constructor(options: RunnerOptions = {}) {
@@ -63,6 +64,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
     if (this.child) throw new UserError('This server is already on.', 409)
     this.forced = false
     this.before = this.count
+    this.startedAt = Date.now()
     // Outside Windows, Java needs a UTF-8 language setting to open folders with non-English names
     const env = process.platform === 'win32' ? process.env : { ...process.env, LC_ALL: 'C.UTF-8' }
     const child = spawn(java, args, { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -158,6 +160,11 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
     this.say(problem ?? (this.forced ? 'Server was force stopped.' : 'Server is off.'))
     this.set({ status: 'stopped', phase: '', progress: null, stuck: false, problem })
     this.emit('ended')
+  }
+
+  /** What the server wrote since it was last started */
+  lastRun(): string[] {
+    return this.lines.filter((l) => l.n > this.before && l.kind === 'out').map((l) => l.text)
   }
 
   /** Common reasons a server does not start, in plain words */

@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, Crash, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -63,6 +63,16 @@ export const api = {
   installFound: (id: string, what: 'mod' | 'datapack', project: string) => call<{ text: string }>('POST', `/api/servers/${id}/modrinth`, { what, project }),
   friendMods: (id: string) => call<FriendMod[]>('GET', `/api/servers/${id}/friends`),
   suggest: (id: string, text: string) => call<Suggestion[]>('GET', `/api/servers/${id}/suggest?text=${encodeURIComponent(text)}`),
+  tools: (id: string) => call<ToolsInfo>('GET', `/api/servers/${id}/tools`),
+  tool: (id: string, what: 'slow' | 'undo' | 'apply', preset?: string, keys?: string[]) => call<{ text: string }>('POST', `/api/servers/${id}/tools`, { what, preset, keys }),
+  connection: (id: string) => call<Check[]>('GET', `/api/servers/${id}/connection`),
+  space: (id: string) => call<SpaceInfo>('GET', `/api/servers/${id}/space`),
+  crash: (id: string) => call<{ crash: Crash | null }>('GET', `/api/servers/${id}/crash`),
+  trial: (id: string) => call<{ trial: Trial | null }>('GET', `/api/servers/${id}/updates`),
+  updates: (id: string, what: 'look' | 'try' | 'apply') => call<{ updates: ModUpdate[]; unknown: number }>('POST', `/api/servers/${id}/updates`, { what }),
+  copy: (id: string, name: string, world: boolean, as: 'server' | 'template' = 'server') => call<{ id: string | null }>('POST', `/api/servers/${id}/copy`, { name, world, as }),
+  templates: () => call<Template[]>('GET', '/api/templates'),
+  dropTemplate: (id: string) => call('DELETE', `/api/templates/${id}`),
   land: (id: string, dim: string, since: number) => call<Land>('GET', `/api/servers/${id}/land?dim=${encodeURIComponent(dim)}&since=${since}`),
   makeLand: (id: string, what: 'start' | 'pause' | 'resume' | 'cancel', area?: Pick<LandJob, 'dim' | 'x' | 'z' | 'radius' | 'calm' | 'off'>) => call('POST', `/api/servers/${id}/land`, { what, area }),
   health: (id: string) => call<{ health: Health | null }>('GET', `/api/servers/${id}/health`),

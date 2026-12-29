@@ -1,0 +1,6 @@
+{
+  "//": "Starting points for Best settings under Tools. Change the numbers after testing on the laptop. memory is in GB: small is for few or no mods, big for more than 100. compression -1 is off",
+  "home": { "name": "At home", "why": "Same house, on the home network", "memory": { "small": 4, "some": 6, "big": 8 }, "view": 14, "simulation": 8, "compression": -1, "inviteOnly": false, "flight": true },
+  "friends": { "name": "Friends online", "why": "They join over the internet", "memory": { "small": 4, "some": 6, "big": 8 }, "view": 10, "simulation": 6, "compression": 256, "inviteOnly": true, "flight": true },
+  "heavy": { "name": "Heavy modpack", "why": "About 100 mods or more", "memory": { "small": 6, "some": 8, "big": 8 }, "view": 8, "simulation": 5, "compression": 256, "inviteOnly": false, "flight": true }
+}

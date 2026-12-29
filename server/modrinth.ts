@@ -11,6 +11,7 @@ export interface ModVersion {
   project_id: string
   name: string
   version_number: string
+  date_published?: string
   version_type: 'release' | 'beta' | 'alpha'
   game_versions: string[]
   loaders: string[]
@@ -90,6 +91,12 @@ export class Modrinth {
     if (!byHash.size) return new Map()
     const found = await postJson<Record<string, ModVersion>>(`${this.url}/version_files`, { hashes: [...byHash.keys()], algorithm: 'sha1' })
     return new Map(Object.entries(found).flatMap(([h, v]) => (byHash.has(h) ? [[byHash.get(h)!, v] as const] : [])))
+  }
+
+  /** The newest version for each file hash, also test versions */
+  async newest(hashes: string[], loaders: string[], game: string): Promise<Map<string, ModVersion>> {
+    if (!hashes.length) return new Map()
+    return new Map(Object.entries(await postJson<Record<string, ModVersion>>(`${this.url}/version_files/update`, { hashes, algorithm: 'sha1', loaders, game_versions: [game] })))
   }
 
   /** Downloads into a folder under a temporary name. Whoever gets the file moves or removes it */

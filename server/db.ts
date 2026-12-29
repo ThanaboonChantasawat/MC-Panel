@@ -14,7 +14,7 @@ export interface ServerRow {
   maxRam: number
   port: number
   folder: string
-  state: 'installing' | 'ready' | 'failed' | 'trashed' | 'detached'
+  state: 'installing' | 'ready' | 'failed' | 'trashed' | 'detached' | 'template'
   problem: string | null
   lastPlayed: string | null
   /** The exact loader build, when a Server Pack asked for one */

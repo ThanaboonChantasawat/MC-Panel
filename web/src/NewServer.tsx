@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { MAX_PACK_BYTES, type PackUpload, type ServerType } from '../../shared/types.ts'
 import { api } from './api.ts'
+import { Templates } from './CopyBox.tsx'
 import { DropBox } from './drop.tsx'
 import { BlockBar, Button, Problem } from './ui.tsx'
 
@@ -66,6 +67,7 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
         <h1 className="font-head text-4xl font-bold md:text-5xl">New server</h1>
         <button type="button" onClick={onImport} className="mt-1 min-h-11 text-play underline">Add a server that is already on the laptop</button>
       </div>
+      <Templates onMade={onMade} />
       {pack ? (
         <section aria-label="Server Pack" className="flex flex-wrap items-center gap-x-8 gap-y-4 bg-side p-6">
           <div className="min-w-0 flex-[1_1_18rem]">

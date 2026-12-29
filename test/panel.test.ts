@@ -6,10 +6,12 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, FriendMod, Land, LogLine, ModInfo, PackUpload, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
+import { missingMods, namedMods } from '../server/crash.ts'
+import { readReport } from '../server/spark.ts'
 import { listZip, safeTarget } from '../server/zip.ts'
 import { UserError } from '../server/errors.ts'
 import { applyChanges, scan, type Format } from '../server/formats.ts'
@@ -189,6 +191,22 @@ describe('mods', { skip: !canRun && 'needs a JDK' }, () => {
     c.say('java.lang.RuntimeException: Attempted to load class a/Screen for invalid dist DEDICATED_SERVER', 'out')
     assert.match((c as any).explain(), /own game, not on a server: oculus/)
   })
+})
+
+test('crash logs name the mod and what is missing', () => {
+  assert.deepEqual(missingMods("\t - Mod 'Create' (create) 0.5.1 requires version 1.0 or later of mod 'Porting Lib' (porting_lib), which is missing!\n\t - Mod 'Sodium Extra' (sodium-extra) 0.5 requires any version of fabric-api, which is missing!"), [{ id: 'porting_lib', by: 'Create' }, { id: 'fabric-api', by: 'Sodium Extra' }])
+  assert.deepEqual(missingMods('Mod waystones requires balm 7.0 or above\n§7Currently, balm is not installed\nMod waystones requires forge 47 or above'), [{ id: 'balm', by: 'waystones' }])
+  assert.deepEqual(namedMods('java.lang.X\n at net.minecraft.class_1.handler$zbk000$goodmod$tick(class_1.java)\nFailed to create mod instance. ModID: badmod, class x'), ['badmod', 'goodmod'])
+})
+
+test('a spark report tells which mod does the work', () => {
+  const field = (n: number, body: Buffer | string) => Buffer.concat([Buffer.from([n * 8 + 2, (Buffer.byteLength(body) & 127) | 128, Buffer.byteLength(body) >> 7]), Buffer.from(body)])
+  const time = (ms: number) => { const b = Buffer.alloc(8); b.writeDoubleLE(ms); return field(8, b) }
+  const node = (c: string, m: string, ms: number, kids: number[]) => field(3, Buffer.concat([field(3, c), field(4, m), time(ms), field(9, Buffer.from(kids))]))
+  // Waiting 60, a mod 40 of which 30 is vanilla code it called
+  const main = field(2, Buffer.concat([field(1, 'Server thread'), node('jdk.internal.misc.Unsafe', 'park', 60, []), node('net.minecraft.World', 'x', 30, []), node('a.Mod', 'tick', 40, [1]), field(5, Buffer.from([0, 2]))]))
+  assert.deepEqual(readReport(Buffer.concat([main, field(3, Buffer.concat([field(1, 'a.Mod'), field(2, 'amod')])), field(3, Buffer.concat([field(1, 'net.minecraft.World'), field(2, 'minecraft')]))])), { memory: null, busy: 40, mods: [{ id: 'amod', percent: 100 }] })
+  assert.throws(() => readReport(Buffer.from('nonsense')))
 })
 
 test('a database from the first version is upgraded without losing servers', () => {
@@ -570,6 +588,53 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     const file = path.join(tempDir('zip'), 'f.zip')
     writeFileSync(file, Buffer.from(await zip.arrayBuffer()))
     assert.deepEqual((await listZip(file)).map((f) => f.name).sort(), ['READ ME.txt', 'mods/balm-1.0.jar', 'mods/waystones-1.0.jar'])
+
+    // Updates are tried in a copy first
+    const at = `/api/servers/${s.id}`
+    const { updates, unknown } = (await p.client.call('POST', `${at}/updates`, { what: 'look' })).body as { updates: ModUpdate[]; unknown: number }
+    assert.deepEqual([updates.map((u) => [u.name, u.from, u.to]), unknown], [[['balm', '1.0', '2.0']], 0])
+    assert.equal((await p.client.call('POST', `${at}/updates`, { what: 'apply' })).status, 409)
+    assert.equal((await p.client.call('POST', `${at}/updates`, { what: 'try' })).status, 200)
+    const trial = async () => (await p.client.call('GET', `${at}/updates`)).body.trial as Trial
+    const t = await until('the trial', async () => ((await trial()).state === 'working' ? null : trial()))
+    assert.deepEqual([t.state, t.text], ['good', 'The copy started and stopped as it should.'])
+    const copied = await p.client.server(t.copy!)
+    assert.equal(copied.name, 'Friends (trying updates)')
+    assert.notEqual(copied.port, (await p.client.server(s.id)).port)
+    assert.ok(existsSync(path.join(copied.folder, 'mods', 'balm-2.0.jar')))
+    assert.ok(existsSync(path.join(s.folder, 'mods', 'balm-1.0.jar')), 'the real server is as it was')
+    assert.equal((await p.client.call('POST', `${at}/updates`, { what: 'apply' })).status, 200)
+    assert.ok(existsSync(path.join(s.folder, 'mods', 'balm-2.0.jar')) && !existsSync(path.join(s.folder, 'mods', 'balm-1.0.jar')))
+    assert.ok((await backups(s.id)).list.some((b) => b.name === 'Before updating mods'))
+    assert.equal((await trial()).applied, true)
+
+    // Best settings, and back
+    const tools = async () => (await p.client.call('GET', `${at}/tools`)).body as ToolsInfo
+    const rows = (await tools()).presets.find((x) => x.id === 'friends')!.rows
+    assert.deepEqual(rows.find((r) => r.key === 'inviteOnly'), { key: 'inviteOnly', name: 'Only invited players', why: 'Keeps strangers out when the server is on the internet', from: 'Off', to: 'On', value: 'true', same: false })
+    const before = readFileSync(path.join(s.folder, 'server.properties'), 'utf8')
+    assert.equal((await p.client.call('POST', `${at}/tools`, { what: 'apply', preset: 'friends', keys: ['inviteOnly', 'simulation', 'memory'] })).status, 200)
+    assert.match(readFileSync(path.join(s.folder, 'server.properties'), 'utf8'), /^white-list=true$/m)
+    assert.doesNotMatch(readFileSync(path.join(s.folder, 'server.properties'), 'utf8'), /^view-distance/m)
+    assert.equal((await tools()).undo!.name, 'Friends online')
+    assert.equal((await p.client.call('POST', `${at}/tools`, { what: 'undo' })).status, 200)
+    assert.match(readFileSync(path.join(s.folder, 'server.properties'), 'utf8'), /^white-list=$/m)
+    assert.ok(readFileSync(path.join(s.folder, 'server.properties'), 'utf8').startsWith(before.trimEnd()))
+    assert.equal((await tools()).undo, null)
+
+    // A template has no world, and can be used again and again
+    await p.client.call('POST', `${at}/copy`, { name: 'Magic', world: false, as: 'template' })
+    const templates = async () => (await p.client.call('GET', '/api/templates')).body as Template[]
+    const [tpl] = await until('the template', async () => ((await templates()).length ? templates() : null))
+    assert.ok(!((await p.client.call('GET', '/api/servers')).body as ServerInfo[]).some((x) => x.id === tpl!.id))
+    const { id: fromTpl } = (await p.client.call('POST', `/api/servers/${tpl!.id}/copy`, { name: 'Magic 1', world: false })).body
+    const magic = await p.client.waitFor(fromTpl, 'stopped')
+    assert.ok(existsSync(path.join(magic.folder, 'mods', 'balm-2.0.jar')) && !existsSync(path.join(magic.folder, 'world')))
+    await p.client.call('DELETE', `/api/templates/${tpl!.id}`)
+    assert.equal((await templates()).length, 0)
+    assert.ok(((await p.client.call('GET', '/api/trash')).body as TrashInfo[]).some((x) => x.name === 'Magic'))
+    const space = (await p.client.call('GET', `${at}/space`)).body as SpaceInfo
+    assert.ok(space.rows.every((r) => r.size > 0), JSON.stringify(space.rows))
   })
 
   test('a world is fitted to the server, and the old one is kept', async () => {
@@ -645,6 +710,8 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await act(paper.id, 'start')
     await until('the reason', async () => /ran out of memory/.test((await p.client.server(paper.id)).problem ?? ''))
     rmSync(path.join(paper.folder, 'fail-start'))
+    const { crash } = (await p.client.call('GET', `/api/servers/${paper.id}/crash`)).body as { crash: Crash }
+    assert.deepEqual([crash.during, crash.memory, crash.suspects, crash.missing], ['starting', 3, [], []])
     // The next problem must not be blamed on the one above
     await act(paper.id, 'start')
     await p.client.waitFor(paper.id, 'running')

@@ -9,6 +9,9 @@ import { BackupsTab } from './BackupsTab.tsx'
 import { useConsole } from './live.ts'
 import { PlayersTab } from './PlayersTab.tsx'
 import { MapTab } from './MapTab.tsx'
+import { CopyBox } from './CopyBox.tsx'
+import { CrashBox } from './CrashBox.tsx'
+import { ToolsTab } from './ToolsTab.tsx'
 import { ModsTab } from './ModsTab.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
 
@@ -209,6 +212,7 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
         <Button type="submit" look="play" disabled={!changed || save.isPending}>Save</Button>
         <p aria-live="polite" className="text-soft">{save.isSuccess && !changed ? 'Saved. ' : ''}Memory changes apply the next time the server starts.</p>
       </div>
+      <CopyBox server={server} />
       <WorldBox server={server} />
       <Delete server={server} />
     </form>
@@ -237,7 +241,7 @@ function OnNow({ server }: { server: ServerInfo }) {
 }
 
 export function ServerPage({ server, machine }: { server: ServerInfo; machine?: Machine }) {
-  const [tab, setTab] = useState<'Console' | 'Players' | 'Map' | 'Mods' | 'Datapacks' | 'Backups' | 'Configs' | 'Settings'>('Console')
+  const [tab, setTab] = useState<'Console' | 'Players' | 'Map' | 'Mods' | 'Datapacks' | 'Backups' | 'Configs' | 'Tools' | 'Settings'>('Console')
   const [sure, setSure] = useState(false)
   const act = useMutation({ mutationFn: (a: Parameters<typeof api.act>[1]) => api.act(server.id, a) })
   const remove = useMutation({ mutationFn: () => api.remove(server.id) })
@@ -277,7 +281,8 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
         {server.progress !== null && busy && <div className="pb-2"><BlockBar value={server.progress} label={server.phase} /></div>}
         {server.job && <div className="pb-2"><BlockBar value={server.job.progress ?? 0} label={server.job.text} /></div>}
         {on && <OnNow server={server} />}
-        <Problem>{act.error?.message ?? remove.error?.message ?? server.problem}</Problem>
+        <Problem>{act.error?.message ?? remove.error?.message ?? (status === 'stopped' ? null : server.problem)}</Problem>
+        {server.problem && status === 'stopped' && <CrashBox server={server} />}
         {server.problem?.includes('datapack') && server.status === 'stopped' && (server.type === 'vanilla' || server.type === 'paper') && (
           <div className="flex flex-wrap items-center gap-4">
             <Button disabled={act.isPending} onClick={() => act.mutate('safe')}>Start in safe mode</Button>
@@ -301,14 +306,14 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
       {status !== 'failed' && status !== 'installing' && (
         <>
           <div className="mt-5 flex gap-1 overflow-x-auto border-b-2 border-raised px-5 md:px-10">
-            {(['Console', 'Players', 'Map', 'Mods', 'Datapacks', 'Backups', 'Configs', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
+            {(['Console', 'Players', 'Map', 'Mods', 'Datapacks', 'Backups', 'Configs', 'Tools', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
               <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={`min-h-12 px-5 font-semibold ${tab === t ? 'bg-raised' : 'text-dim'}`}>
                 {t === 'Mods' && server.type === 'paper' ? 'Plugins' : t}
               </button>
             ))}
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-5 py-6 md:px-10">
-            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : tab === 'Backups' ? <BackupsTab server={server} /> : tab === 'Players' ? <PlayersTab server={server} machine={machine} /> : tab === 'Map' ? <MapTab server={server} /> : tab === 'Datapacks' ? <DatapacksTab server={server} /> : tab === 'Configs' ? <ConfigsTab server={server} /> : <Settings server={server} machine={machine} />}
+            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : tab === 'Backups' ? <BackupsTab server={server} /> : tab === 'Players' ? <PlayersTab server={server} machine={machine} /> : tab === 'Map' ? <MapTab server={server} /> : tab === 'Tools' ? <ToolsTab server={server} /> : tab === 'Datapacks' ? <DatapacksTab server={server} /> : tab === 'Configs' ? <ConfigsTab server={server} /> : <Settings server={server} machine={machine} />}
           </div>
         </>
       )}

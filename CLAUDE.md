@@ -192,8 +192,8 @@ Live map (BlueMap/Dynmap), Discord, auto-stop when empty, Wake-on-LAN, player st
   - Forge 1.20.1 and older need other builds or ports, so look them up instead of assuming
   - Skip any that the modpack already includes. Paper needs none: tune chunk rates in `paper-global.yml`
   - Back up first, add one at a time, and start the server between each
-- Find what's slow: use spark (`spark health`, `spark profiler start --timeout 30`). Offer to install it when missing. A normal report
-  is uploaded and anyone with the link can read it, so say that first, or save it to a file if the installed version can.
+- Find what's slow: `spark profiler start --timeout 30 --save-to-file`, then read the saved file (`server/spark.ts`). Offer to install spark when
+  missing. Never run `spark health`: newer versions upload that report, and anyone with the link can read it.
   spark does not see the network: check disk reads, Wi-Fi or cable, and view distance separately
 - Try mod updates: clone, update the clone, start it on another port, look for errors, then stop it. Apply to the real server only
   after the owner agrees. Do not run both at once if memory is short

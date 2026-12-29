@@ -166,6 +166,11 @@ export class Mods {
     return list.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }))
   }
 
+  /** With the IDs that logs use */
+  known() {
+    return this.all()
+  }
+
   async list(): Promise<ModInfo[]> {
     return (await this.all()).map(({ ids: _, ...m }) => m)
   }

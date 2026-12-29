@@ -149,7 +149,7 @@ export async function fakeWeb(): Promise<FakeWeb> {
   const modJars = Object.fromEntries(Object.keys(projects).map((id) => [id, fakeJar({ 'META-INF/mods.toml': `[[mods]]\nmodId="${id.replace('-', '')}"\nversion="1.0"\ndisplayName="${id}"\n` })]))
   const project = (id: string) => ({ id, project_id: id, slug: id, title: id[0]!.toUpperCase() + id.slice(1), description: `About ${id}`, downloads: 1234, client_side: projects[id]!.client, server_side: 'required' })
   const version = (id: string) => ({
-    id: `v-${id}`, project_id: id, name: id, version_number: '1.0', version_type: 'release', game_versions: ['1.21.1'], loaders: ['forge'], dependencies: projects[id]!.deps ?? [],
+    id: `v-${id}`, project_id: id, name: id, version_number: '1.0', version_type: 'release', date_published: '2026-01-01T00:00:00Z', game_versions: ['1.21.1'], loaders: ['forge'], dependencies: projects[id]!.deps ?? [],
     files: [{ url: `${url}/files/${id}.jar`, filename: `${id}-1.0.jar`, primary: true, size: 1, hashes: { sha1: hash('sha1', modJars[id]!), sha512: hash('sha512', modJars[id]!) } }],
   })
   for (const id of Object.keys(projects)) {
@@ -158,17 +158,23 @@ export async function fakeWeb(): Promise<FakeWeb> {
     files[`/files/${id}.jar`] = modJars[id]!
     if (projects[id]!.broken) damage.add(`/files/${id}.jar`)
   }
+  // Balm has a newer build
+  const newer = fakeJar({ 'META-INF/mods.toml': '[[mods]]\nmodId="balm"\nversion="2.0"\ndisplayName="balm"\n' })
+  const balm2 = () => ({ ...version('balm'), id: 'v-balm2', version_number: '2.0', date_published: '2026-02-01T00:00:00Z', files: [{ url: `${url}/files/balm2.jar`, filename: 'balm-2.0.jar', primary: true, size: 1, hashes: { sha1: hash('sha1', newer), sha512: hash('sha512', newer) } }] })
+  files['/files/balm2.jar'] = newer
+  json['/v2/version/v-balm2'] = balm2
   json['/users/profiles/minecraft/Notch_2'] = () => ({ id: '11111111222233334444555555555555', name: 'Notch_2' })
   json['/v2/search'] = () => ({ hits: ['waystones', 'balm'].map(project), total_hits: 2 })
   const server = http.createServer(async (req, res) => {
     const [p, query] = req.url!.split('?') as [string, string | undefined]
     hits.push(p)
     if (p === '/v2/projects') return void res.end(JSON.stringify((JSON.parse(new URLSearchParams(query).get('ids')!) as string[]).map(project)))
-    if (p === '/v2/version_files') {
+    if (p === '/v2/version_files' || p === '/v2/version_files/update') {
       let sent = ''
       for await (const c of req) sent += c
       const asked = (JSON.parse(sent) as { hashes: string[] }).hashes
-      return void res.end(JSON.stringify(Object.fromEntries(Object.keys(projects).map(version).filter((v) => asked.includes(v.files[0]!.hashes.sha1)).map((v) => [v.files[0]!.hashes.sha1, v]))))
+      const update = p.endsWith('update')
+      return void res.end(JSON.stringify(Object.fromEntries([...Object.keys(projects).map(version), balm2()].filter((v) => asked.includes(v.files[0]!.hashes.sha1)).map((v) => [v.files[0]!.hashes.sha1, update && v.project_id === 'balm' ? balm2() : v]))))
     }
     const v = /^\/v\/(.+)\.json$/.exec(p)?.[1]
     const data = v ? { downloads: { server: { url: `${url}/vanilla.jar`, sha1: hash('sha1', jar) } }, javaVersion: { majorVersion: 21 } } : json[p]?.()

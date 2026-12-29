@@ -260,6 +260,47 @@ export async function buildApp(options: AppOptions) {
 
   app.get<ById & { Querystring: { text?: string } }>('/api/servers/:id/suggest', async (req) => manager.suggest(req.params.id, String(req.query.text ?? '').slice(0, 300)))
 
+  // Copies, templates and mod updates
+
+  app.post<ById & { Body: { name: string; world: boolean; as?: 'server' | 'template' } }>('/api/servers/:id/copy', { schema: body({ name: text(1, 60), world: { type: 'boolean' }, as: { enum: ['server', 'template'] } }, ['name', 'world']) }, async (req) => {
+    const { name, world, as } = req.body
+    // A big world takes minutes, and the page follows the new server in the list meanwhile
+    const going = manager.copy(req.params.id, name, world, as)
+    const first = await Promise.race([going, new Promise<null>((r) => setTimeout(r, 1500, null))])
+    if (!first) going.catch((e) => app.log.warn(e))
+    return { ok: true, id: first?.id ?? null }
+  })
+  app.get('/api/templates', async () => manager.templates())
+  app.delete<ById>('/api/templates/:id', async (req) => {
+    await manager.trashTemplate(req.params.id)
+    return { ok: true }
+  })
+  app.get<ById>('/api/servers/:id/updates', async (req) => ({ trial: manager.trial(req.params.id) }))
+  app.post<ById & { Body: { what: 'look' | 'try' | 'apply' } }>('/api/servers/:id/updates', { schema: body({ what: { enum: ['look', 'try', 'apply'] } }) }, async (req) => {
+    if (req.body.what === 'look') return manager.updates(req.params.id)
+    if (req.body.what === 'try') await manager.tryUpdates(req.params.id)
+    else await manager.applyTrial(req.params.id)
+    return { updates: [], unknown: 0 }
+  })
+
+  // Tools
+
+  app.get<ById>('/api/servers/:id/tools', async (req) => manager.tools(req.params.id))
+  app.post<ById & { Body: { what: 'slow' | 'undo' | 'apply'; preset?: string; keys?: string[] } }>(
+    '/api/servers/:id/tools',
+    { schema: body({ what: { enum: ['slow', 'undo', 'apply'] }, preset: text(1, 40), keys: { type: 'array', maxItems: 20, items: text(1, 40) } }, ['what']) },
+    async (req) => {
+      const { what, preset, keys } = req.body
+      if (what === 'apply') return manager.applyPreset(req.params.id, preset ?? '', keys ?? [])
+      if (what === 'slow') manager.findSlow(req.params.id)
+      else await manager.undoPreset(req.params.id)
+      return { text: '' }
+    },
+  )
+  app.get<ById>('/api/servers/:id/connection', async (req) => manager.checkConnection(req.params.id))
+  app.get<ById>('/api/servers/:id/space', async (req) => manager.space(req.params.id))
+  app.get<ById>('/api/servers/:id/crash', async (req) => ({ crash: await manager.crash(req.params.id) }))
+
   // Players
 
   type ByPlayer = { Params: { id: string; uuid: string } }
