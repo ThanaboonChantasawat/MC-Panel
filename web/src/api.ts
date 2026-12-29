@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, Crash, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, Crash, PastCrash, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -51,7 +51,7 @@ export const api = {
   versions: (type: ServerType) => call<string[]>('GET', `/api/versions/${type}`),
   sendPack: (file: File, onPercent: (percent: number) => void) => sendFile<PackUpload>(`/api/uploads/${encodeURIComponent(file.name)}`, file, onPercent),
   create: (b: NewServer) => call<ServerInfo>('POST', '/api/servers', b),
-  update: (id: string, b: { name?: string; minRam?: number; maxRam?: number }) => call<ServerInfo>('PATCH', `/api/servers/${id}`, b),
+  update: (id: string, b: { name?: string; minRam?: number; maxRam?: number; revive?: boolean }) => call<ServerInfo>('PATCH', `/api/servers/${id}`, b),
   remove: (id: string) => call('DELETE', `/api/servers/${id}`),
   act: (id: string, action: 'start' | 'stop' | 'restart' | 'kill' | 'retry' | 'safe') => call('POST', `/api/servers/${id}/${action}`),
   mods: (id: string, plugins = false) => call<ModInfo[]>('GET', `/api/servers/${id}/mods${plugins ? '?in=plugins' : ''}`),
@@ -67,6 +67,8 @@ export const api = {
   tool: (id: string, what: 'slow' | 'undo' | 'apply', preset?: string, keys?: string[]) => call<{ text: string }>('POST', `/api/servers/${id}/tools`, { what, preset, keys }),
   connection: (id: string) => call<Check[]>('GET', `/api/servers/${id}/connection`),
   space: (id: string) => call<SpaceInfo>('GET', `/api/servers/${id}/space`),
+  pastCrash: (id: string) => call<{ past: PastCrash | null }>('GET', `/api/servers/${id}/crashed`),
+  seenCrash: (id: string) => call('DELETE', `/api/servers/${id}/crashed`),
   crash: (id: string) => call<{ crash: Crash | null }>('GET', `/api/servers/${id}/crash`),
   trial: (id: string) => call<{ trial: Trial | null }>('GET', `/api/servers/${id}/updates`),
   updates: (id: string, what: 'look' | 'try' | 'apply') => call<{ updates: ModUpdate[]; unknown: number }>('POST', `/api/servers/${id}/updates`, { what }),

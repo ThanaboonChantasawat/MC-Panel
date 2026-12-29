@@ -17,6 +17,8 @@ export type Listen = (message: string) => 'more' | 'done' | null
 export interface RunnerOptions {
   /** How long a stop may take before force stop is offered */
   stuckAfterMs?: number
+  /** How long to wait before starting again after a crash */
+  reviveMs?: number
 }
 
 /** One Java process: starts it, reads its console, and stops it cleanly */
@@ -36,6 +38,9 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   private forced = false
   private stuckAfterMs: number
   startedAt = 0
+  /** The last run broke off while people could play, without anyone asking for a stop */
+  crashed = false
+  private broke = false
   private asking = new Set<{ listen: Listen; hide: boolean; bare: boolean; got: string[]; done: () => void }>()
 
   constructor(options: RunnerOptions = {}) {
@@ -63,6 +68,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   start(java: string, args: string[], cwd: string) {
     if (this.child) throw new UserError('This server is already on.', 409)
     this.forced = false
+    this.crashed = this.broke = false
     this.before = this.count
     this.startedAt = Date.now()
     // Outside Windows, Java needs a UTF-8 language setting to open folders with non-English names
@@ -89,6 +95,8 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
     const child = this.child
     const text = stripVTControlCharacters(raw)
     if (!this.answers(text)) this.say(text, 'out')
+    // Minecraft closes in an orderly way after a crash, even with code 0, so its own words are needed too
+    if (/^(Encountered an unexpected exception|This crash report has been saved to: )/.test(messageOfLine(text) ?? '')) this.broke = true
     if (this.status !== 'starting') return
     // Chat cannot fake these, because nobody can be on before the server is ready
     if (/\bDone \([\d.,]+ ?m?s\)!/.test(text)) return this.set({ status: 'running', phase: '', progress: null })
@@ -156,7 +164,8 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
     let problem: string | null = null
     if (error) problem = `Java could not be started: ${error.message}`
     else if (!asked && this.status === 'starting') problem = this.explain() ?? `The server closed while starting (code ${code}). The console shows why.`
-    else if (!asked && code !== 0) problem = this.explain() ?? `The server closed by itself (code ${code}). The console shows why.`
+    else if (!asked && (code !== 0 || this.broke)) problem = this.explain() ?? `The server closed by itself (code ${code}). The console shows why.`
+    this.crashed = !!problem && this.status === 'running'
     this.say(problem ?? (this.forced ? 'Server was force stopped.' : 'Server is off.'))
     this.set({ status: 'stopped', phase: '', progress: null, stuck: false, problem })
     this.emit('ended')

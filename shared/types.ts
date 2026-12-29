@@ -35,6 +35,10 @@ export interface ServerInfo {
   job: { text: string; progress: number | null } | null
   online: OnlinePlayer[]
   maxPlayers: number
+  /** When it last crashed, until the owner has seen it */
+  crashed: string | null
+  /** Start it again by itself after a crash */
+  revive: boolean
   /** Its folder was there before the panel, so it can also be taken off the list without touching the files */
   imported: boolean
 }
@@ -369,6 +373,11 @@ export interface Crash {
   undo: { id: string; name: string; made: string } | null
   report: string | null
   log: string[]
+}
+/** What was found right after a crash, kept because the server may be on again by now */
+export interface PastCrash {
+  at: string
+  crash: Crash
 }
 export interface Health {
   /** 20 is full speed */

@@ -140,7 +140,7 @@ export async function buildApp(options: AppOptions) {
   const gb = { type: 'integer', minimum: 1, maximum: 1024 }
   app.patch<ById & { Body: { name?: string; minRam?: number; maxRam?: number } }>(
     '/api/servers/:id',
-    { schema: body({ name: text(1, 60), minRam: gb, maxRam: gb }, []) },
+    { schema: body({ name: text(1, 60), minRam: gb, maxRam: gb, revive: { type: 'boolean' } }, []) },
     async (req) => manager.update(req.params.id, req.body),
   )
   app.delete<ById>('/api/servers/:id', async (req) => {
@@ -302,6 +302,13 @@ export async function buildApp(options: AppOptions) {
   app.get<ById>('/api/servers/:id/connection', async (req) => manager.checkConnection(req.params.id))
   app.get<ById>('/api/servers/:id/space', async (req) => manager.space(req.params.id))
   app.get<ById>('/api/servers/:id/crash', async (req) => ({ crash: await manager.crash(req.params.id) }))
+
+  /** The last crash, also when the server is on again */
+  app.get<ById>('/api/servers/:id/crashed', async (req) => ({ past: manager.pastCrash(req.params.id) }))
+  app.delete<ById>('/api/servers/:id/crashed', async (req) => {
+    manager.seenCrash(req.params.id)
+    return { ok: true }
+  })
 
   // Players
 

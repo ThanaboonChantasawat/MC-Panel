@@ -10,7 +10,7 @@ import { useConsole } from './live.ts'
 import { PlayersTab } from './PlayersTab.tsx'
 import { MapTab } from './MapTab.tsx'
 import { CopyBox } from './CopyBox.tsx'
-import { CrashBox } from './CrashBox.tsx'
+import { CrashBox, PastCrashBox } from './CrashBox.tsx'
 import { ToolsTab } from './ToolsTab.tsx'
 import { ModsTab } from './ModsTab.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
@@ -185,6 +185,7 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
     e.preventDefault()
     save.mutate()
   }
+  const revive = useMutation({ mutationFn: (on: boolean) => api.update(server.id, { revive: on }) })
   const slider = (label: string, value: number, set: (n: number) => void, help: string) => (
     <label className="block font-semibold">
       <span className="flex justify-between"><span>{label}</span><span>{value} GB</span></span>
@@ -202,12 +203,16 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
         {slider('Most memory it may use', max, (n) => { setMax(n); setMin(Math.min(min, n)) }, `4 GB suits a few friends, 6 to 8 GB suits mods. This laptop has ${machine?.totalGb ?? '?'} GB.`)}
         {slider('Memory at the start', min, (n) => { setMin(n); setMax(Math.max(max, n)) }, 'Can be lower. The server takes more when it needs it.')}
       </div>
+      <label className="flex min-h-11 cursor-pointer items-center gap-4">
+        <input type="checkbox" className="size-5.5 shrink-0 accent-play" checked={server.revive} disabled={revive.isPending} onChange={(e) => revive.mutate(e.target.checked)} />
+        <span><span className="font-medium">Start it again after a crash</span><span className="block text-[15px] text-dim">After more than 3 crashes in 15 minutes it stays off.</span></span>
+      </label>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-soft">
         <dt className="text-dim">Folder</dt><dd className="font-mono text-[15px] wrap-anywhere">{server.folder}</dd>
         <dt className="text-dim">Java</dt><dd>{server.java}</dd>
         <dt className="text-dim">Port</dt><dd>{server.port}</dd>
       </dl>
-      <Problem>{save.error?.message}</Problem>
+      <Problem>{save.error?.message ?? revive.error?.message}</Problem>
       <div className="flex flex-wrap items-center gap-4">
         <Button type="submit" look="play" disabled={!changed || save.isPending}>Save</Button>
         <p aria-live="polite" className="text-soft">{save.isSuccess && !changed ? 'Saved. ' : ''}Memory changes apply the next time the server starts.</p>
@@ -283,6 +288,7 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
         {on && <OnNow server={server} />}
         <Problem>{act.error?.message ?? remove.error?.message ?? (status === 'stopped' ? null : server.problem)}</Problem>
         {server.problem && status === 'stopped' && <CrashBox server={server} />}
+        {server.crashed && on && <PastCrashBox server={server} />}
         {server.problem?.includes('datapack') && server.status === 'stopped' && (server.type === 'vanilla' || server.type === 'paper') && (
           <div className="flex flex-wrap items-center gap-4">
             <Button disabled={act.isPending} onClick={() => act.mutate('safe')}>Start in safe mode</Button>

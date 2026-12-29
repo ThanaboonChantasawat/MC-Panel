@@ -57,7 +57,7 @@ class Client {
 
 async function open(dataDir: string, web?: FakeWeb, stuckAfterMs?: number) {
   const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, arclight: `${web.url}/arclight`, adoptium: web.url, modrinth: web.url, names: web.url }
-  const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs } })
+  const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs, reviveMs: 100 } })
   await panel.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (panel.app.server.address() as net.AddressInfo).port
   return { panel, client: new Client(`http://127.0.0.1:${port}`), port }
@@ -731,6 +731,7 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
   })
 
   test('a crash is noticed and explained', async () => {
+    assert.equal((await p.client.call('PATCH', `/api/servers/${paper.id}`, { revive: false })).status, 200)
     await say(paper.id, 'crash')
     assert.match((await p.client.waitFor(paper.id, 'stopped')).problem!, /closed by itself \(code 3\)/)
     writeFileSync(path.join(paper.folder, 'fail-start'), '')
@@ -744,6 +745,31 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await p.client.waitFor(paper.id, 'running')
     await say(paper.id, 'crash')
     assert.match((await p.client.waitFor(paper.id, 'stopped')).problem!, /closed by itself \(code 3\)/)
+  })
+
+  test('a server starts again after a crash, but not for ever', async () => {
+    await p.client.call('PATCH', `/api/servers/${paper.id}`, { revive: true })
+    assert.equal((await p.client.call('DELETE', `/api/servers/${paper.id}/crashed`)).status, 200)
+    p.panel.manager['entries'].get(paper.id)!.crashes = []
+    const heard: string[] = []
+    p.panel.manager.on('crashed', (c) => heard.push(`${c.name} ${c.again} ${c.often}`))
+    await act(paper.id, 'start')
+    for (let i = 0; i < 3; i++) {
+      await p.client.waitFor(paper.id, 'running')
+      // An orderly end, but not one that was asked for
+      await say(paper.id, i ? 'crash' : 'crash politely')
+      await until('the crash', async () => heard.length === i + 1)
+    }
+    const on = await p.client.waitFor(paper.id, 'running')
+    assert.ok(on.crashed)
+    const { past } = (await p.client.call('GET', `/api/servers/${paper.id}/crashed`)).body
+    assert.match(past.crash.problem, /closed by itself \(code 3\)/)
+    await say(paper.id, 'crash')
+    await until('it to stay off', async () => heard.length === 4)
+    await new Promise((r) => setTimeout(r, 400))
+    assert.equal((await p.client.server(paper.id)).status, 'stopped')
+    assert.deepEqual(heard, [...Array(3).fill(`${on.name} true false`), `${on.name} false true`])
+    p.panel.manager.removeAllListeners('crashed')
   })
 
   test('a server that ignores stop can be force stopped', async () => {

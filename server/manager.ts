@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import { hasPlugins, loaderOf } from '../shared/types.ts'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, Slow, ToolsInfo } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, PastCrash, Slow, ToolsInfo } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Commands } from './commands.ts'
 import { Players } from './players.ts'
@@ -62,9 +62,16 @@ interface Entry {
   ownJob: boolean
   /** Started without any datapacks */
   safe: boolean
+  /** When it crashed, as far as that is recent */
+  crashes: number[]
 }
 
 const hidden = (e: Entry) => e.row.state === 'trashed' || e.row.state === 'detached' || e.row.state === 'template'
+
+/** After this many crashes in this time it stays off, because starting again does not help */
+const CRASHES = 3
+const CRASH_TIME = 15 * 60_000
+const REVIVE_MS = 5000
 
 /** What Best settings changed, to put it back */
 interface Undo {
@@ -79,7 +86,7 @@ const HOUR = 3_600_000
 const PLAYING = 'playing'
 const PLAN: BackupPlan = { every: 3, keep: 10 }
 
-export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string] }> {
+export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]; crashed: [{ name: string; problem: string; again: boolean; often: boolean }] }> {
   readonly sources: Sources
   private db: Db
   private java: JavaStore
@@ -194,7 +201,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       runner.say('The land is ready, so the server turns off.')
       void this.stop(row.id).catch(() => {})
     })
-    const entry: Entry = { row, runner, commands: new Commands(runner, paper), online, land, install: null, mods: null, preparing: false, job: null, safety: null, safe: false, ownJob: false }
+    const entry: Entry = { row, runner, commands: new Commands(runner, paper), online, land, install: null, mods: null, preparing: false, job: null, safety: null, safe: false, ownJob: false, crashes: [] }
     this.entries.set(row.id, entry)
     let wasRunning = false
     entry.runner.on('change', () => {
@@ -221,9 +228,49 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         void this.withoutStarters(entry, JSON.parse(starters)).catch((e) => entry.runner.say(messageOf(e)))
       }
       entry.job?.stop.abort()
+      if (entry.runner.crashed && !this.closing && row.state === 'ready' && !this.isTrial(row.id)) void this.crashedNow(entry).catch((e) => entry.runner.say(messageOf(e)))
       if (!this.closing && this.db.get(`since:${row.id}`) === PLAYING) this.db.set(`since:${row.id}`, new Date().toISOString())
     })
     return entry
+  }
+
+  private isTrial(id: string) {
+    return [...this.trying].some((t) => this.trial(t)?.copy === id)
+  }
+
+  /** Writes down what broke, then starts the server again unless it keeps crashing */
+  private async crashedNow(entry: Entry) {
+    const { row, runner } = entry
+    const now = Date.now()
+    entry.crashes = [...entry.crashes.filter((t) => now - t < CRASH_TIME), now]
+    const again = this.db.get(`revive:${row.id}`) !== '0' && !entry.safe && entry.crashes.length <= CRASHES
+    const problem = runner.problem ?? 'The server closed by itself.'
+    // Read before anything starts, because the console and the problem belong to the newest run
+    const crash = await this.crash(row.id).catch(() => null)
+    if (this.closing) return
+    this.db.set(`crash:${row.id}`, JSON.stringify({ at: new Date(now).toISOString(), crash: crash && { ...crash, log: crash.log.slice(0, 60) } }))
+    this.emit('crashed', { name: row.name, problem, again, often: entry.crashes.length > CRASHES })
+    this.changed(entry)
+    if (!again) {
+      if (entry.crashes.length > CRASHES) runner.say(`It crashed ${entry.crashes.length} times in a short while, so it stays off now.`)
+      return
+    }
+    runner.say('Starting it again in a moment.')
+    const started = runner.startedAt
+    await new Promise((r) => setTimeout(r, this.runnerOptions.reviveMs ?? REVIVE_MS).unref())
+    // The owner may have started, moved or changed it in the meantime
+    if (this.closing || runner.alive || entry.preparing || entry.job || runner.startedAt !== started || row.state !== 'ready' || this.db.get(`revive:${row.id}`) === '0') return
+    await this.start(row.id)
+    if (!(await this.settled(entry, 15 * 60_000)) && !this.closing && !runner.alive) this.emit('crashed', { name: row.name, problem: runner.problem ?? 'It did not start.', again: false, often: false })
+  }
+  pastCrash(id: string): PastCrash | null {
+    this.entry(id)
+    const past = JSON.parse(this.db.get(`crash:${id}`) ?? 'null') as PastCrash | null
+    return past?.crash ? past : null
+  }
+  seenCrash(id: string) {
+    this.db.unset(`crash:${id}`)
+    this.changed(this.entry(id))
   }
 
   private changed(entry: Entry) {
@@ -232,7 +279,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   private info({ row, runner, install, preparing, job, online }: Entry): ServerInfo {
     const { id, name, type, build, version, java, minRam, maxRam, port, folder, lastPlayed } = row
-    const base = { id, name, type, loader: loaderOf({ type, build }), version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, online: online.players, maxPlayers: online.max, job: job && { text: job.text, progress: job.progress }, imported: this.db.get(`imported:${id}`) !== null }
+    const base = { id, name, type, loader: loaderOf({ type, build }), version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, online: online.players, maxPlayers: online.max, job: job && { text: job.text, progress: job.progress }, imported: this.db.get(`imported:${id}`) !== null, crashed: (JSON.parse(this.db.get(`crash:${id}`) ?? 'null') as { at: string } | null)?.at ?? null, revive: this.db.get(`revive:${id}`) !== '0' }
     if (row.state === 'installing' || row.state === 'failed') {
       return { ...base, status: row.state, phase: install?.phase ?? '', progress: install ? Math.round(install.progress) : null, problem: row.problem }
     }
@@ -1131,7 +1178,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     await writeProperties(row.folder, { 'server-port': String(row.port), motd: row.name, ...(seed && { 'level-seed': seed }) })
   }
 
-  update(id: string, change: { name?: string; minRam?: number; maxRam?: number }): ServerInfo {
+  update(id: string, change: { name?: string; minRam?: number; maxRam?: number; revive?: boolean }): ServerInfo {
     const entry = this.entry(id)
     const name = change.name?.trim() ?? entry.row.name
     const minRam = change.minRam ?? entry.row.minRam
@@ -1140,6 +1187,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     if (!name) throw new UserError('Give the server a name.')
     if (maxRam > limit) throw new UserError(`This computer can give a server up to ${limit} GB.`)
     if (minRam > maxRam) throw new UserError('Starting memory cannot be more than the most it may use.')
+    if (change.revive !== undefined) this.db.set(`revive:${id}`, change.revive ? '1' : '0')
     Object.assign(entry.row, { name, minRam, maxRam })
     this.db.saveServer(entry.row)
     this.changed(entry)

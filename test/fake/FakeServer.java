@@ -98,6 +98,7 @@ public class FakeServer {
             else if (line.equals("saving")) log("saving is " + saving);
             else if (line.startsWith("build ")) Files.writeString(Path.of(level, "region", "r.0.0.mca"), line.substring(6));
             else if (line.equals("crash")) System.exit(3);
+            else if (line.equals("crash politely")) { log("Encountered an unexpected exception"); break; }
             else if (line.equals("motd")) log(p.getProperty("motd"));
             else if (line.equals("seed")) log("Seed: [" + p.getProperty("level-seed") + "]");
             else if (line.equals("memory")) log("Max " + Runtime.getRuntime().maxMemory() / (1024 * 1024 * 1024) + "G");
