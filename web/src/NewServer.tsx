@@ -13,7 +13,7 @@ const TYPES: { type: ServerType; name: string; why: string; friends: string }[] 
   { type: 'fabric', name: 'Fabric', why: 'Light mods', friends: 'Friends join with the normal game until you add mods with new blocks or items.' },
 ]
 
-export function NewServer({ onMade, onBack }: { onMade: (id: string) => void; onBack?: () => void }) {
+export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) => void; onImport: () => void; onBack?: () => void }) {
   const [type, setType] = useState<ServerType>('forge')
   const [name, setName] = useState('')
   const [picked, setPicked] = useState('')
@@ -60,6 +60,7 @@ export function NewServer({ onMade, onBack }: { onMade: (id: string) => void; on
           </button>
         )}
         <h1 className="font-head text-4xl font-bold md:text-5xl">New server</h1>
+        <button type="button" onClick={onImport} className="mt-1 min-h-11 text-play underline">Add a server that is already on the laptop</button>
       </div>
       {pack ? (
         <section aria-label="Server Pack" className="flex flex-wrap items-center gap-x-8 gap-y-4 bg-side p-6">

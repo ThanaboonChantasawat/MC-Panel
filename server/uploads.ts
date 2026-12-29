@@ -6,6 +6,7 @@ import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { MAX_PACK_BYTES, type PackFacts, type PackUpload } from '../shared/types.ts'
 import { UserError } from './errors.ts'
+import { inspectWorld } from './worlds.ts'
 import { inspectPack, lookInZip } from './packs.ts'
 
 /** Writes a sent file to disk as it arrives, and refuses it once it passes the limit */
@@ -32,6 +33,8 @@ export async function saveUpload(body: Readable, to: string, limit: number) {
 export class Uploads {
   readonly dir: string
   private packs = new Map<string, { file: string; facts: PackFacts }>()
+
+  private worlds = new Map<string, { server: string; file: string; facts: Awaited<ReturnType<typeof inspectWorld>> }>()
 
   constructor(dataDir: string) {
     this.dir = path.join(dataDir, 'uploads')
@@ -65,6 +68,33 @@ export class Uploads {
       await rm(file, { force: true })
       throw e
     }
+  }
+
+  /** A world waits here until the owner has seen what replacing the current one means */
+  async addWorld(server: string, name: string, body: Readable) {
+    if (!/\.zip$/i.test(name)) throw new UserError('Pack the world folder as a .zip first. In Windows: right-click it, Compress to, ZIP file.')
+    const file = await this.save(body)
+    try {
+      const facts = await inspectWorld(file)
+      const id = path.basename(file, '.zip')
+      this.worlds.set(id, { server, file, facts })
+      return { id, ...facts }
+    } catch (e) {
+      await rm(file, { force: true })
+      throw e
+    }
+  }
+
+  world(server: string, id: string) {
+    const w = this.worlds.get(id)
+    if (w?.server !== server) throw new UserError('That file is no longer here. Drop it again.', 404)
+    return w
+  }
+
+  async forgetWorld(id: string) {
+    const w = this.worlds.get(id)
+    this.worlds.delete(id)
+    if (w) await rm(w.file, { force: true }).catch(() => {})
   }
 
   get(id: string) {

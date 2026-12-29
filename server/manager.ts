@@ -4,8 +4,9 @@ import { existsSync } from 'node:fs'
 import { mkdir, rm, statfs, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo } from '../shared/types.ts'
-import { Backups, move, type Step } from './backups.ts'
+import type { Readable } from 'node:stream'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
+import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
 import { download } from './download.ts'
 import { messageOf, UserError } from './errors.ts'
@@ -14,9 +15,11 @@ import { runInstaller } from './installer.ts'
 import { JavaStore } from './java.ts'
 import { Mods } from './mods.ts'
 import { Runner, type RunnerOptions } from './runner.ts'
-import { Sources, type Urls } from './sources.ts'
+import { compareVersions, Sources, type Urls } from './sources.ts'
 import { packTarget } from './packs.ts'
 import { Uploads } from './uploads.ts'
+import { inspectServer } from './import.ts'
+import { worldTarget } from './worlds.ts'
 import { filesUnder, unzip } from './zip.ts'
 
 const GB = 1024 ** 3
@@ -34,6 +37,8 @@ interface Entry {
   /** Set while a backup before a change is being made, so many changes at once share it */
   safety: Promise<void> | null
 }
+
+const hidden = (e: Entry) => e.row.state === 'trashed' || e.row.state === 'detached'
 
 const HOUR = 3_600_000
 const PLAYING = 'playing'
@@ -125,12 +130,12 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   }
 
   private changed(entry: Entry) {
-    if (this.entries.has(entry.row.id) && entry.row.state !== 'trashed') this.emit('change', this.info(entry))
+    if (this.entries.has(entry.row.id) && !hidden(entry)) this.emit('change', this.info(entry))
   }
 
   private info({ row, runner, install, preparing, job }: Entry): ServerInfo {
     const { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed } = row
-    const base = { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, job: job && { text: job.text, progress: job.progress } }
+    const base = { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, job: job && { text: job.text, progress: job.progress }, imported: this.db.get(`imported:${id}`) !== null }
     if (row.state === 'installing' || row.state === 'failed') {
       return { ...base, status: row.state, phase: install?.phase ?? '', progress: install ? Math.round(install.progress) : null, problem: row.problem }
     }
@@ -140,12 +145,12 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   private entry(id: string): Entry {
     const e = this.entries.get(id)
-    if (!e || e.row.state === 'trashed') throw new UserError('That server does not exist.', 404)
+    if (!e || hidden(e)) throw new UserError('That server does not exist.', 404)
     return e
   }
 
   private shown() {
-    return [...this.entries.values()].filter((e) => e.row.state !== 'trashed')
+    return [...this.entries.values()].filter((e) => !hidden(e))
   }
 
   list(): ServerInfo[] {
@@ -350,6 +355,85 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     await this.backups.removeAll(id)
     this.entries.delete(id)
     this.db.forget(id)
+  }
+
+  // Existing servers and worlds
+
+  /** Adds a server folder as it is. Nothing in it is moved or changed, except the EULA when the owner just accepted it */
+  async importServer(input: { folder: string; name: string; eula: boolean }): Promise<ServerInfo> {
+    const found = await inspectServer(input.folder)
+    if (!found.eula && !input.eula) throw new UserError('The Minecraft EULA must be accepted first.')
+    const same = [...this.entries.values()].find((e) => path.resolve(e.row.folder).toLowerCase() === found.folder.toLowerCase())
+    if (same && !hidden(same)) throw new UserError(`This folder is already in the panel, as "${same.row.name}".`, 409)
+    if (same?.row.state === 'trashed') throw new UserError('This folder is in Trash. Put it back from there.', 409)
+    const java = await this.sources.javaFor(found.version)
+    if (!found.eula) await writeFile(path.join(found.folder, 'eula.txt'), 'eula=true\n')
+    const heavy = found.type === 'forge' || found.type === 'neoforge'
+    const facts = { name: input.name.trim() || found.name, type: found.type, version: found.version, build: found.build, jar: found.jar, java, port: (await readPort(found.folder)) ?? FIRST_PORT, state: 'ready' as const, problem: null }
+    let entry = same
+    if (entry) {
+      // It was here before, so its backups and settings are still known
+      Object.assign(entry.row, facts)
+      entry.mods = null
+      this.db.saveServer(entry.row)
+    } else {
+      const max = Math.min(found.mods > 100 ? 8 : heavy ? 6 : 4, this.machine().maxServerGb)
+      const row: ServerRow = { id: randomUUID(), ...facts, minRam: Math.min(2, max), maxRam: max, folder: found.folder, lastPlayed: null }
+      this.db.addServer(row)
+      entry = this.track(row)
+    }
+    const { id } = entry.row
+    this.db.set(`imported:${id}`, '1')
+    // It may have been played outside the panel, so the first change needs a backup
+    this.db.set(`since:${id}`, new Date().toISOString())
+    this.changed(entry)
+    return this.info(entry)
+  }
+
+  /** Takes an imported server off the list and leaves every file where it is */
+  detach(id: string) {
+    const entry = this.entry(id)
+    if (this.db.get(`imported:${id}`) === null) throw new UserError('This server was made by the panel. Move it to Trash instead.', 409)
+    this.mustBeOff(entry)
+    entry.row.state = 'detached'
+    this.db.saveServer(entry.row)
+    this.emit('gone', id)
+  }
+
+  async lookAtWorld(id: string, name: string, body: Readable): Promise<WorldUpload> {
+    const { row } = this.entry(id)
+    const { root: _, parts: __, mods, ...world } = await this.uploads.addWorld(id, name, body)
+    if (world.version && /^\d+(\.\d+)+$/.test(world.version) && compareVersions(world.version, row.version) > 0) {
+      await this.uploads.forgetWorld(world.id)
+      throw new UserError(`This world was last played in Minecraft ${world.version}. A server on ${row.version} would damage it. Make a server with ${world.version} or newer.`, 409)
+    }
+    const have = row.type === 'vanilla' || row.type === 'paper' ? new Set<string>() : await this.mods(id).loadedIds()
+    return {
+      id: world.id, name: world.name ?? name.replace(/\.zip$/i, ''), version: world.version, missing: mods.filter((m) => !have.has(m)),
+      older: !!world.version && world.version !== row.version, replaces: worldFolders(await levelName(row.folder)).some((w) => existsSync(path.join(row.folder, w))),
+    }
+  }
+
+  /** Puts a sent world in place. The current one is set aside and shows up under Backups */
+  async useWorld(id: string, upload: string) {
+    const entry = this.entry(id)
+    const { row } = entry
+    this.mustBeOff(entry)
+    const w = this.uploads.world(id, upload)
+    await this.run(entry, 'Unpacking the world', async ({ signal, step }) => {
+      const level = await levelName(row.folder)
+      const threeFolders = row.type === 'paper' && compareVersions(row.version, '26.1') < 0
+      const incoming = path.join(row.folder, ASIDE, `.new-${upload}`)
+      try {
+        await unzip(w.file, incoming, { signal, rename: (n) => worldTarget(w.facts.root, level, threeFolders, n), onProgress: (f) => step('Unpacking the world', f) })
+        step('Putting it in place')
+        await this.backups.swap(row, incoming, worldFolders(level), worldFolders(level).map((n) => [n, n]), 'world', `Before the world "${(w.facts.name ?? 'new').slice(0, 40)}"`)
+      } finally {
+        await rm(incoming, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+      }
+    })
+    await this.uploads.forgetWorld(upload)
+    this.db.set(`since:${id}`, new Date().toISOString())
   }
 
   private nextPort() {

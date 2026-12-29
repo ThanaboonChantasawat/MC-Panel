@@ -5,6 +5,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { gzipSync } from 'node:zlib'
 
 // Everything goes in one folder that is removed when the tests end
 const TEMP = mkdtempSync(path.join(os.tmpdir(), 'mc-panel-test-'))
@@ -42,15 +43,32 @@ export interface FakeWeb {
 
 /** Stands in for Mojang, Paper, Fabric, Forge and Adoptium */
 /** Makes a .jar holding the given text files */
-export function fakeJar(files: Record<string, string>): Buffer {
+export function fakeJar(files: Record<string, string>, encoding: BufferEncoding = 'utf8'): Buffer {
   const dir = tempDir('jar')
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
-    writeFileSync(path.join(dir, name), text)
+    writeFileSync(path.join(dir, name), text, encoding)
   }
   const out = path.join(tempDir('jar'), 'out.jar')
   jdk('jar', [...('META-INF/MANIFEST.MF' in files ? ['cfm', out, path.join(dir, 'META-INF/MANIFEST.MF')] : ['cf', out]), '-C', dir, '.'])
   return readFileSync(out)
+}
+
+/** A level.dat with a name, a version and a mod list, written the way Forge does */
+export function fakeLevel(version: string, mods: string[]): Buffer {
+  const text = (s: string) => {
+    const b = Buffer.from(s)
+    return Buffer.concat([Buffer.from([b.length >> 8, b.length & 255]), b])
+  }
+  const tag = (type: number, name: string, body: Buffer) => Buffer.concat([Buffer.from([type]), text(name), body])
+  const map = (...tags: Buffer[]) => Buffer.concat([...tags, Buffer.from([0])])
+  const count = Buffer.alloc(4)
+  count.writeInt32BE(mods.length)
+  const list = Buffer.concat([Buffer.from([10]), count, ...mods.map((m) => map(tag(8, 'ModId', text(m))))])
+  return gzipSync(tag(10, '', map(
+    tag(10, 'Data', map(tag(8, 'LevelName', text('Hill โลก')), tag(10, 'Version', map(tag(3, 'Id', Buffer.from([0, 0, 13, 65])), tag(8, 'Name', text(version)))))),
+    tag(10, 'fml', map(tag(9, 'LoadingModList', list))),
+  )))
 }
 
 export async function fakeWeb(): Promise<FakeWeb> {

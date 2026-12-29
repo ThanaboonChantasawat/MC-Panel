@@ -7,7 +7,7 @@ import { MAX_MOD_BYTES, type ModAdded, type ModInfo, type ServerType } from '../
 import { UserError } from './errors.ts'
 import { compareVersions } from './sources.ts'
 import { saveUpload } from './uploads.ts'
-import { readZipTexts } from './zip.ts'
+import { readZipFiles, readZipTexts } from './zip.ts'
 
 const OFF = '.disabled'
 
@@ -55,7 +55,7 @@ const yamlText = (text: string, key: string) =>
   new RegExp(`^${key}:\\s*(.+?)\\s*$`, 'm').exec(text)?.[1]?.replace(/^(['"])(.*)\1$/, '$2') ?? null
 
 /** Reads what a jar says about itself. Anything it does not say stays null or empty */
-export async function inspectJar(file: string): Promise<JarFacts> {
+export async function inspectJar(file: string | Buffer): Promise<JarFacts> {
   const texts = await readZipTexts(file, [MANIFEST, ...Object.keys(FILES)])
   const facts: JarFacts = { ids: [], name: null, version: null, kinds: [], clientOnly: false }
   for (const [name, kind] of Object.entries(FILES)) {
@@ -101,6 +101,15 @@ function checkName(name: string) {
   if (bad) throw new UserError('That file name cannot be used. Rename the file and try again.')
   if (/\.zip$/i.test(name)) throw new UserError('This is a .zip. Only .jar files can be added here for now.')
   if (!/\.jar$/i.test(name)) throw new UserError('Only .jar files can be added here.')
+}
+
+/** The IDs of mods packed inside a mod. Forge and Fabric load those by themselves */
+async function innerIds(jar: string | Buffer, depth = 0): Promise<string[]> {
+  if (depth > 3) return []
+  const inner = await readZipFiles(jar, (n) => /^META-INF\/(jarjar|jars)\/[^/]+\.jar$/.test(n), 64 * 1024 ** 2).catch(() => new Map<string, Buffer>())
+  const ids: string[] = []
+  for (const b of inner.values()) ids.push(...(await inspectJar(b).catch(() => NOTHING)).ids, ...(await innerIds(b, depth + 1)))
+  return ids
 }
 
 /** The mods or plugins of one server. Turning one off adds .disabled to its name, so the game skips it */
@@ -159,6 +168,13 @@ export class Mods {
 
   async list(): Promise<ModInfo[]> {
     return (await this.all()).map(({ ids: _, ...m }) => m)
+  }
+
+  /** Every mod ID the game will load, also from inside other mods */
+  async loadedIds(): Promise<Set<string>> {
+    const on = (await this.all()).filter((m) => m.on)
+    const inner = await Promise.all(on.map((m) => innerIds(path.join(this.dir, m.file))))
+    return new Set([...on.flatMap((m) => m.ids), ...inner.flat()])
   }
 
   /** The game refuses to start with two copies of one mod, so the others are turned off. Returns their names */

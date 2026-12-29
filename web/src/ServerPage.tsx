@@ -2,6 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { LogLine, Machine, ServerInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
+import { WorldBox } from './WorldBox.tsx'
 import { BackupsTab } from './BackupsTab.tsx'
 import { useConsole } from './live.ts'
 import { ModsTab } from './ModsTab.tsx'
@@ -104,6 +105,7 @@ function Console({ server }: { server: ServerInfo }) {
 function Delete({ server }: { server: ServerInfo }) {
   const [asking, setAsking] = useState(false)
   const remove = useMutation({ mutationFn: () => api.remove(server.id) })
+  const detach = useMutation({ mutationFn: () => api.detach(server.id) })
   const off = server.status === 'stopped' && !server.job
   return (
     <section className="flex flex-wrap items-center gap-x-8 gap-y-4 border-t border-raised pt-7">
@@ -112,9 +114,11 @@ function Delete({ server }: { server: ServerInfo }) {
         <p className={asking ? '' : 'text-dim'}>
           {!off ? 'Stop the server first.' : asking ? 'The world, mods, settings and backups all move to Trash. You can put them back.' : 'Moves it to Trash, so you can still change your mind.'}
         </p>
-        <Problem>{remove.error?.message}</Problem>
+        {server.imported && off && !asking && <p className="text-dim">Remove from panel only takes it off this list. The files stay in their folder.</p>}
+        <Problem>{remove.error?.message ?? detach.error?.message}</Problem>
       </div>
       <div className="flex flex-wrap gap-2">
+        {server.imported && !asking && <Button disabled={!off || detach.isPending} onClick={() => detach.mutate()}>Remove from panel</Button>}
         {asking && <Button onClick={() => setAsking(false)}>Keep it</Button>}
         <Button look={asking ? 'bad' : 'plain'} disabled={!off || remove.isPending} onClick={() => (asking ? remove.mutate() : setAsking(true))}>{asking ? 'Move to Trash' : 'Delete'}</Button>
       </div>
@@ -160,6 +164,7 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
         <Button type="submit" look="play" disabled={!changed || save.isPending}>Save</Button>
         <p aria-live="polite" className="text-soft">{save.isSuccess && !changed ? 'Saved. ' : ''}Memory changes apply the next time the server starts.</p>
       </div>
+      <WorldBox server={server} />
       <Delete server={server} />
     </form>
   )

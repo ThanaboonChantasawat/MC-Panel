@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import net from 'node:net'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, LogLine, ModInfo, PackUpload, ServerInfo, TrashInfo } from '../shared/types.ts'
+import type { Backups, LogLine, ModInfo, PackUpload, ServerInfo, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -16,7 +16,7 @@ import { encodeProperty, folderName } from '../server/files.ts'
 import { Mods } from '../server/mods.ts'
 import { explainMods, messageOfLine, Runner } from '../server/runner.ts'
 import { compareVersions, gameOfNeoForge, guessJava } from '../server/sources.ts'
-import { canRun, fakeJar, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
+import { canRun, fakeJar, fakeLevel, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
 
 type Panel = Awaited<ReturnType<typeof buildApp>>
 const PASSWORD = 'correct horse'
@@ -457,6 +457,56 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await p.client.waitFor(s.id, 'running')
     await act(s.id, 'stop')
     await p.client.waitFor(s.id, 'stopped')
+  })
+
+  test('an existing server is added without touching its files, and can be taken off the list again', async () => {
+    const from = await make({ name: 'Mine', type: 'neoforge', version: '1.21.1' })
+    await p.client.waitFor(from.id, 'stopped')
+    const old = path.join(tempDir('old server'), 'Old one')
+    cpSync(from.folder, old, { recursive: true })
+    writeFileSync(path.join(old, 'server.properties'), 'server-port=25999\n')
+    const files = () => (readdirSync(old, { recursive: true }) as string[]).sort()
+    const before = files()
+    const look = await p.client.call('GET', `/api/folders?at=${encodeURIComponent(path.dirname(old))}`)
+    assert.deepEqual(look.body.folders.map((f: { name: string; server: boolean }) => [f.name, f.server]), [['Old one', true]])
+    const found = await p.client.call('GET', `/api/found?at=${encodeURIComponent(old)}`)
+    assert.deepEqual([found.body.type, found.body.version, found.body.build, found.body.eula], ['neoforge', '1.21.1', '21.1.200', true])
+    const add = () => p.client.call('POST', '/api/import', { folder: old, name: '', eula: false })
+    const s = (await add()).body as ServerInfo
+    assert.deepEqual([s.name, s.port, s.imported, s.status], ['Old one', 25999, true, 'stopped'])
+    assert.match((await add()).body.message, /already in the panel/)
+    await p.client.call('POST', `/api/servers/${s.id}/backups`, { name: 'Kept' })
+    assert.equal((await p.client.call('POST', `/api/servers/${s.id}/detach`)).status, 200)
+    assert.equal(await p.client.server(s.id), undefined)
+    assert.deepEqual(files(), before)
+    const again = (await add()).body as ServerInfo
+    assert.equal(again.id, s.id)
+    assert.equal((await backups(s.id)).list[0]!.name, 'Kept')
+    assert.equal((await p.client.call('POST', `/api/servers/${from.id}/detach`)).status, 409)
+    for (const bad of ['C:\\', tempDir('empty'), 'relative']) assert.ok((await p.client.call('GET', `/api/found?at=${encodeURIComponent(bad)}`)).status >= 400)
+  })
+
+  test('a world is fitted to the server, and the old one is kept', async () => {
+    const s = await make({ name: 'Worlds', type: 'forge', version: '1.21.1' })
+    await p.client.waitFor(s.id, 'stopped')
+    mkdirSync(path.join(s.folder, 'world'))
+    writeFileSync(path.join(s.folder, 'world', 'old.txt'), 'old')
+    const send = async (level: Buffer, extra: Record<string, string> = {}) => {
+      const zip = fakeJar({ 'Saves/My World/level.dat': level.toString('latin1'), 'Saves/My World/region/r.0.0.mca': 'land', 'Saves/My World/session.lock': 'x', ...extra }, 'latin1')
+      const res = await fetch(`${p.client.base}/api/servers/${s.id}/world/w.zip`, { method: 'PUT', body: new Uint8Array(zip), headers: { 'Content-Type': 'application/octet-stream', cookie: p.client.cookie } })
+      return { status: res.status, body: (await res.json()) as WorldUpload & { message: string } }
+    }
+    assert.match((await send(fakeLevel('26.2', []))).body.message, /last played in Minecraft 26\.2.*Make a server with 26\.2/)
+    const up = await send(fakeLevel('1.20.1', ['create', 'jei']), { 'Saves/My World_nether/DIM-1/region/r.0.0.mca': 'nether' })
+    assert.deepEqual([up.body.name, up.body.version, up.body.older, up.body.missing, up.body.replaces], ['Hill โลก', '1.20.1', true, ['create', 'jei'], true])
+    assert.equal((await p.client.call('POST', `/api/servers/${s.id}/world`, { upload: up.body.id })).status, 200)
+    assert.equal(read(path.join(s.folder, 'world', 'region', 'r.0.0.mca')), 'land')
+    assert.equal(read(path.join(s.folder, 'world', 'DIM-1', 'region', 'r.0.0.mca')), 'nether')
+    assert.ok(!existsSync(path.join(s.folder, 'world', 'old.txt')) && !existsSync(path.join(s.folder, 'world', 'session.lock')))
+    const [aside] = (await backups(s.id)).list
+    assert.equal(aside!.kind, 'aside')
+    await p.client.call('PUT', `/api/servers/${s.id}/backups/${aside!.id}/restore`, { what: 'world' })
+    assert.equal(read(path.join(s.folder, 'world', 'old.txt')), 'old')
   })
 
   test('a failed Forge install says why', async () => {

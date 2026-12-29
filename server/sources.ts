@@ -142,6 +142,12 @@ export class Sources {
     return getJson<VersionFile>(entry.url)
   }
 
+  /** The Java a Minecraft version wants, and a check that the version exists */
+  async javaFor(version: string): Promise<number> {
+    if (compareVersions(version, OLDEST) < 0) throw new UserError(`Minecraft ${version} is too old for the panel. It supports ${OLDEST} and later.`)
+    return (await this.mojangFile(version)).javaVersion?.majorVersion ?? guessJava(version)
+  }
+
   /** asked: the exact loader build, when a Server Pack was made with one */
   async resolve(type: ServerType, version: string, asked?: string | null): Promise<Resolved> {
     if (asked && !/^\d+(\.\d+)+(-beta(\.\d+)?)?$/.test(asked)) throw new UserError('That loader version cannot be used.')

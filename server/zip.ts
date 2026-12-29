@@ -9,10 +9,12 @@ import yazl from 'yazl'
 import { UserError } from './errors.ts'
 
 /** Goes through a zip one entry at a time. Return false from visit to stop early */
-async function walkZip(file: string, visit: (entry: Entry, read: () => Promise<Readable>) => Promise<boolean | void>): Promise<void> {
-  const zip = await new Promise<ZipFile>((resolve, reject) =>
-    yauzl.open(file, { lazyEntries: true, autoClose: false }, (e, z) => (e || !z ? reject(e) : resolve(z))),
-  )
+async function walkZip(file: string | Buffer, visit: (entry: Entry, read: () => Promise<Readable>) => Promise<boolean | void>): Promise<void> {
+  const zip = await new Promise<ZipFile>((resolve, reject) => {
+    const done = (e: Error | null, z?: ZipFile) => (e || !z ? reject(e) : resolve(z))
+    if (typeof file === 'string') yauzl.open(file, { lazyEntries: true, autoClose: false }, done)
+    else yauzl.fromBuffer(file, { lazyEntries: true }, done)
+  })
   const read = (entry: Entry) => () =>
     new Promise<Readable>((resolve, reject) => zip.openReadStream(entry, (e, s) => (e || !s ? reject(e) : resolve(s))))
   try {
@@ -25,6 +27,7 @@ async function walkZip(file: string, visit: (entry: Entry, read: () => Promise<R
       zip.readEntry()
     })
   } finally {
+    if (typeof file !== 'string') return
     // Wait until the file is really closed, because Windows cannot rename a file that is open
     await new Promise<void>((resolve) => {
       zip.once('close', () => resolve())
@@ -40,7 +43,7 @@ async function textOf(stream: Readable): Promise<Buffer> {
 }
 
 /** Reads a few small files out of a zip. Files that are missing or larger than the limit are left out */
-export async function readZipFiles(file: string, wanted: (name: string) => boolean, limit = 512 * 1024): Promise<Map<string, Buffer>> {
+export async function readZipFiles(file: string | Buffer, wanted: (name: string) => boolean, limit = 512 * 1024): Promise<Map<string, Buffer>> {
   const found = new Map<string, Buffer>()
   await walkZip(file, async (entry, read) => {
     if (!entry.fileName.endsWith('/') && entry.uncompressedSize <= limit && wanted(entry.fileName)) found.set(entry.fileName, await textOf(await read()))
@@ -48,7 +51,7 @@ export async function readZipFiles(file: string, wanted: (name: string) => boole
   return found
 }
 
-export async function readZipTexts(file: string, wanted: string[], limit?: number): Promise<Map<string, string>> {
+export async function readZipTexts(file: string | Buffer, wanted: string[], limit?: number): Promise<Map<string, string>> {
   const found = await readZipFiles(file, (n) => wanted.includes(n), limit)
   return new Map([...found].map(([k, v]) => [k, v.toString('utf8')]))
 }

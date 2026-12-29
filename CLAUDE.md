@@ -85,8 +85,8 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [ ] Command suggestions in the console, including commands from mods and plugins (see below)
 - [ ] Starter mods/plugins added when a server is created, chosen by server type (see below)
 - [x] Delete a server: move it to Trash, put it back, or delete it forever
-- [ ] Import an existing server by choosing its folder
-- [ ] Bring in a single-player or Essential world: drag the world folder as a .zip, fit it to the server type and version, and list the
+- [x] Import an existing server by choosing its folder
+- [x] Bring in a single-player or Essential world: drag the world folder as a .zip, fit it to the server type and version, and list the
   mods it needs that are missing. Work on a copy
 - [ ] Second copy of the newest backup on another machine or drive (a shared folder on the PC, or an external drive). Check that the copy
   is complete, and show clearly when the last good copy was made

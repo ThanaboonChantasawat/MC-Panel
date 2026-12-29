@@ -1,4 +1,4 @@
-import type { Backups, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo } from '../../shared/types.ts'
+import type { Backups, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -55,6 +55,12 @@ export const api = {
   addMod: (id: string, file: File, onPercent: (percent: number) => void) =>
     sendFile<ModAdded>(`/api/servers/${id}/mods/${encodeURIComponent(file.name)}`, file, onPercent),
   setMod: (id: string, file: string, on: boolean) => call<{ turnedOff: string[] }>('PATCH', `/api/servers/${id}/mods/${encodeURIComponent(file)}`, { on }),
+  folders: (at: string) => call<FolderList>('GET', `/api/folders?at=${encodeURIComponent(at)}`),
+  found: (at: string) => call<FoundServer>('GET', `/api/found?at=${encodeURIComponent(at)}`),
+  importServer: (b: { folder: string; name: string; eula: boolean }) => call<ServerInfo>('POST', '/api/import', b),
+  detach: (id: string) => call('POST', `/api/servers/${id}/detach`),
+  sendWorld: (id: string, file: File, onPercent: (percent: number) => void) => sendFile<WorldUpload>(`/api/servers/${id}/world/${encodeURIComponent(file.name)}`, file, onPercent),
+  useWorld: (id: string, upload: string) => call('POST', `/api/servers/${id}/world`, { upload }),
   backups: (id: string) => call<Backups>('GET', `/api/servers/${id}/backups`),
   backUp: (id: string, name: string) => call('POST', `/api/servers/${id}/backups`, { name }),
   setBackupPlan: (id: string, plan: { every: number; keep: number }) => call('PUT', `/api/servers/${id}/backups`, plan),

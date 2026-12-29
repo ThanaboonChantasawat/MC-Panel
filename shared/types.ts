@@ -25,6 +25,8 @@ export interface ServerInfo {
   lastPlayed: string | null
   /** Something the panel is doing with the files, such as a backup */
   job: { text: string; progress: number | null } | null
+  /** Its folder was there before the panel, so it can also be taken off the list without touching the files */
+  imported: boolean
 }
 
 export interface Machine {
@@ -109,6 +111,34 @@ export interface PackUpload extends PackFacts {
   id: string
   name: string
 }
+/** A world that was sent, compared with the server it is meant for */
+export interface WorldUpload {
+  id: string
+  name: string
+  version: string | null
+  /** The world was last opened with an older version, and opening it here converts it for good */
+  older: boolean
+  /** Mods the world was made with that this server does not have or has turned off */
+  missing: string[]
+  /** This server has a world that will be set aside */
+  replaces: boolean
+}
+
+export interface FolderList {
+  folder: string
+  parent: string | null
+  folders: { name: string; path: string; server: boolean }[]
+}
+export interface FoundServer {
+  folder: string
+  name: string
+  type: ServerType
+  version: string
+  build: string | null
+  mods: number
+  eula: boolean
+}
+
 export const MAX_PACK_BYTES = 8 * 1024 ** 3
 
 export const MAX_MOD_BYTES = 512 * 1024 * 1024

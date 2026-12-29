@@ -4,10 +4,11 @@ import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import { MAX_MOD_BYTES, MAX_PACK_BYTES, SERVER_TYPES, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
+import { MAX_MOD_BYTES, MAX_PACK_BYTES, SERVER_TYPES, type FoundServer, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
 import { Auth, COOKIE, isLocal, SESSION_DAYS } from './auth.ts'
 import { Db } from './db.ts'
 import { UserError } from './errors.ts'
+import { inspectServer, listFolders } from './import.ts'
 import { Manager } from './manager.ts'
 import type { RunnerOptions } from './runner.ts'
 import type { Urls } from './sources.ts'
@@ -165,6 +166,33 @@ export async function buildApp(options: AppOptions) {
   })
 
   // Mods and plugins
+
+  app.get<{ Querystring: { at?: string } }>('/api/folders', async (req) => listFolders(req.query.at ?? ''))
+  app.get<{ Querystring: { at?: string } }>('/api/found', async (req): Promise<FoundServer> => {
+    const { jar: _, ...found } = await inspectServer(req.query.at ?? '')
+    return found
+  })
+  app.post<{ Body: { folder: string; name: string; eula: boolean } }>(
+    '/api/import',
+    { schema: body({ folder: text(1, 400), name: text(0, 60), eula: { type: 'boolean' } }) },
+    async (req) => manager.importServer(req.body),
+  )
+  app.post<ById>('/api/servers/:id/detach', async (req) => {
+    manager.detach(req.params.id)
+    return { ok: true }
+  })
+  app.put<ById & { Params: { name: string } }>('/api/servers/:id/world/:name', { bodyLimit: MAX_PACK_BYTES }, async (req) => {
+    try {
+      return await manager.lookAtWorld(req.params.id, req.params.name, fileBody(req))
+    } catch (e) {
+      req.raw.resume()
+      throw e
+    }
+  })
+  app.post<ById & { Body: { upload: string } }>('/api/servers/:id/world', { schema: body({ upload: text(1, 40) }) }, async (req) => {
+    await manager.useWorld(req.params.id, req.body.upload)
+    return { ok: true }
+  })
 
   app.get<ById>('/api/servers/:id/mods', async (req) => manager.mods(req.params.id).list())
 

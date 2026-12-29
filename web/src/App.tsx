@@ -4,6 +4,7 @@ import type { ServerInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { Entry } from './Entry.tsx'
 import { useServers } from './live.ts'
+import { ImportServer } from './ImportServer.tsx'
 import { NewServer } from './NewServer.tsx'
 import { ServerPage, TYPE_NAMES } from './ServerPage.tsx'
 import { TrashPage } from './TrashPage.tsx'
@@ -33,7 +34,7 @@ function Home() {
   if (!servers) return <p className="p-10 text-dim">{connected ? 'Loading' : 'The panel is not answering. Check that it is still open on the laptop.'}</p>
   const current = servers.find((s) => s.id === page) ?? servers[0]
   const trash = page === 'trash'
-  const making = !trash && (page === 'new' || !current)
+  const making = !trash && (page === 'new' || page === 'import' || !current)
 
   return (
     <div className="flex min-h-dvh flex-col lg:h-dvh lg:flex-row">
@@ -70,8 +71,10 @@ function Home() {
         {!connected && <p role="alert" className="bg-bad px-5 py-3 md:px-10">Lost contact with the panel. Trying again.</p>}
         {trash ? (
           <TrashPage onBack={() => go(current?.id ?? '')} onOpen={go} />
+        ) : page === 'import' ? (
+          <ImportServer onMade={go} onBack={() => go('new')} />
         ) : making ? (
-          <NewServer onMade={go} onBack={current && (() => go(current.id))} />
+          <NewServer onMade={go} onImport={() => go('import')} onBack={current && (() => go(current.id))} />
         ) : (
           <ServerPage key={current!.id} server={current!} machine={machine} />
         )}

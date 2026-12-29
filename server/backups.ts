@@ -173,35 +173,8 @@ export class Backups {
       step('Putting it in place')
       const out = [...new Set([...worldFolders(now), ...worldFolders(target), ...(what === 'all' ? SETUP : [])])]
       const into: [string, string][] = [...worlds, ...(what === 'all' ? SETUP.map((s): [string, string] => [s, s]) : [])]
-      const asideAt = path.join(base, stampNow())
-      const undo: [string, string][] = []
-      const go = async (from: string, to: string) => {
-        await move(from, to)
-        undo.push([from, to])
-      }
-      try {
-        for (const n of out) if (existsSync(path.join(row.folder, n))) await go(path.join(row.folder, n), path.join(asideAt, n))
-        for (const [from, to] of into) if (existsSync(path.join(incoming, from))) await go(path.join(incoming, from), path.join(row.folder, to))
-        // Files that were locked while the backup was made are not in it. The ones from now are better than none
-        if (unpacked && what === 'all') {
-          const left: string[] = JSON.parse((await readZipTexts(backup.path, [SKIPPED])).get(SKIPPED) ?? '[]')
-          for (const f of left) {
-            const [from, to] = [path.join(asideAt, f), path.join(row.folder, f)]
-            if (!existsSync(from) || existsSync(to)) continue
-            await mkdir(path.dirname(to), { recursive: true })
-            await copyFile(from, to)
-          }
-        }
-        if (undo.some(([, to]) => to.startsWith(asideAt))) {
-          this.db.addBackup({
-            id: randomUUID(), server: row.id, made: new Date().toISOString(), kind: 'aside', name: 'Before the restore', what, level: now, version: row.version,
-            path: asideAt, size: sizeOf(await filesUnder(base, path.basename(asideAt), true)), hash: null, note: null, copied: null,
-          })
-        }
-      } catch (e) {
-        for (const [from, to] of undo.reverse()) await move(to, from)
-        throw e
-      }
+      const left: string[] = unpacked && what === 'all' ? JSON.parse((await readZipTexts(backup.path, [SKIPPED])).get(SKIPPED) ?? '[]') : []
+      await this.swap(row, incoming, out, into, what, 'Before the restore', left)
       // The files that were set aside are the server's own again
       if (!unpacked) {
         this.db.removeBackup(backup.id)
@@ -209,6 +182,40 @@ export class Backups {
       }
     } finally {
       if (unpacked && incoming !== backup.path) await rm(incoming, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+    }
+  }
+
+  /**
+   * Moves what is there now aside, moves the new files in, and undoes both if anything goes wrong.
+   * keep: files the new set lacks because they were locked when it was made. The ones from now are better than none
+   */
+  async swap(row: ServerRow, incoming: string, out: string[], into: [string, string][], what: 'world' | 'all', name: string, keep: string[] = []) {
+    const base = path.join(row.folder, ASIDE)
+    const asideAt = path.join(base, stampNow())
+    const level = await levelName(row.folder)
+    const undo: [string, string][] = []
+    const go = async (from: string, to: string) => {
+      await move(from, to)
+      undo.push([from, to])
+    }
+    try {
+      for (const n of out) if (existsSync(path.join(row.folder, n))) await go(path.join(row.folder, n), path.join(asideAt, n))
+      for (const [from, to] of into) if (existsSync(path.join(incoming, from))) await go(path.join(incoming, from), path.join(row.folder, to))
+      for (const f of keep) {
+        const [from, to] = [path.join(asideAt, f), path.join(row.folder, f)]
+        if (!existsSync(from) || existsSync(to)) continue
+        await mkdir(path.dirname(to), { recursive: true })
+        await copyFile(from, to)
+      }
+      if (undo.some(([, to]) => to.startsWith(asideAt))) {
+        this.db.addBackup({
+          id: randomUUID(), server: row.id, made: new Date().toISOString(), kind: 'aside', name, what, level, version: row.version,
+          path: asideAt, size: sizeOf(await filesUnder(base, path.basename(asideAt), true)), hash: null, note: null, copied: null,
+        })
+      }
+    } catch (e) {
+      for (const [from, to] of undo.reverse()) await move(to, from)
+      throw e
     }
   }
 
