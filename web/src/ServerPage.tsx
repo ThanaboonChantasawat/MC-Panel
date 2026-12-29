@@ -7,6 +7,7 @@ import { ConfigsTab } from './ConfigsTab.tsx'
 import { DatapacksTab } from './DatapacksTab.tsx'
 import { BackupsTab } from './BackupsTab.tsx'
 import { useConsole } from './live.ts'
+import { PlayersTab } from './PlayersTab.tsx'
 import { ModsTab } from './ModsTab.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
 
@@ -213,8 +214,29 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
   )
 }
 
+/** How the server is doing, with buttons for time and weather */
+function OnNow({ server }: { server: ServerInfo }) {
+  const health = useQuery({ queryKey: ['health', server.id], queryFn: () => api.health(server.id), refetchInterval: 15_000 }).data?.health
+  const [did, setDid] = useState('')
+  const send = useMutation({ mutationFn: ([command]: readonly [string, string]) => api.command(server.id, server.type === 'paper' ? `minecraft:${command}` : command), onSuccess: (_, [, text]) => setDid(text), onError: () => setDid('') })
+  const quick = [
+    ['Day', 'time set day', 'It is day now.'], ['Night', 'time set night', 'It is night now.'],
+    ['Clear', 'weather clear', 'The sky is clear.'], ['Rain', 'weather rain', 'It rains now.'], ['Storm', 'weather thunder', 'A storm has started.'],
+  ] as const
+  return (
+    <div className="flex flex-wrap items-center gap-x-8 gap-y-3 bg-side px-5 py-3">
+      <p className="wrap-anywhere"><strong>{server.online.length}</strong> of {server.maxPlayers ?? '?'} playing{server.online.length > 0 && <span className="text-soft">: {server.online.map((p) => p.name).join(', ')}</span>}</p>
+      {health && <p className={health.tps >= 19 ? 'text-good' : health.tps >= 15 ? 'text-play' : 'text-bad-ink'}>{health.tps >= 19 ? 'Full speed' : health.tps >= 15 ? 'A little slow' : 'Too slow'}, {health.tps} TPS{health.ms !== null && <span className="text-dim"> ({health.ms} ms)</span>}</p>}
+      <div className="flex flex-wrap items-center gap-1">
+        {quick.map(([name, command, text]) => <button key={name} type="button" disabled={send.isPending} onClick={() => send.mutate([command, text])} className="min-h-11 bg-raised px-4 hover:bg-edge">{name}</button>)}
+        <span aria-live="polite" className="ml-2 text-soft">{send.error ? send.error.message : did}</span>
+      </div>
+    </div>
+  )
+}
+
 export function ServerPage({ server, machine }: { server: ServerInfo; machine?: Machine }) {
-  const [tab, setTab] = useState<'Console' | 'Mods' | 'Datapacks' | 'Backups' | 'Configs' | 'Settings'>('Console')
+  const [tab, setTab] = useState<'Console' | 'Players' | 'Mods' | 'Datapacks' | 'Backups' | 'Configs' | 'Settings'>('Console')
   const [sure, setSure] = useState(false)
   const act = useMutation({ mutationFn: (a: Parameters<typeof api.act>[1]) => api.act(server.id, a) })
   const remove = useMutation({ mutationFn: () => api.remove(server.id) })
@@ -253,6 +275,7 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
       <div className="flex flex-col gap-5 px-5 md:px-10">
         {server.progress !== null && busy && <div className="pb-2"><BlockBar value={server.progress} label={server.phase} /></div>}
         {server.job && <div className="pb-2"><BlockBar value={server.job.progress ?? 0} label={server.job.text} /></div>}
+        {on && <OnNow server={server} />}
         <Problem>{act.error?.message ?? remove.error?.message ?? server.problem}</Problem>
         {server.problem?.includes('datapack') && server.status === 'stopped' && (server.type === 'vanilla' || server.type === 'paper') && (
           <div className="flex flex-wrap items-center gap-4">
@@ -277,14 +300,14 @@ export function ServerPage({ server, machine }: { server: ServerInfo; machine?: 
       {status !== 'failed' && status !== 'installing' && (
         <>
           <div className="mt-5 flex gap-1 overflow-x-auto border-b-2 border-raised px-5 md:px-10">
-            {(['Console', 'Mods', 'Datapacks', 'Backups', 'Configs', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
+            {(['Console', 'Players', 'Mods', 'Datapacks', 'Backups', 'Configs', 'Settings'] as const).filter((t) => t !== 'Mods' || server.type !== 'vanilla').map((t) => (
               <button key={t} type="button" aria-pressed={tab === t} onClick={() => setTab(t)} className={`min-h-12 px-5 font-semibold ${tab === t ? 'bg-raised' : 'text-dim'}`}>
                 {t === 'Mods' && server.type === 'paper' ? 'Plugins' : t}
               </button>
             ))}
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-5 py-6 md:px-10">
-            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : tab === 'Backups' ? <BackupsTab server={server} /> : tab === 'Datapacks' ? <DatapacksTab server={server} /> : tab === 'Configs' ? <ConfigsTab server={server} /> : <Settings server={server} machine={machine} />}
+            {tab === 'Console' ? <Console server={server} /> : tab === 'Mods' ? <ModsTab server={server} /> : tab === 'Backups' ? <BackupsTab server={server} /> : tab === 'Players' ? <PlayersTab server={server} machine={machine} /> : tab === 'Datapacks' ? <DatapacksTab server={server} /> : tab === 'Configs' ? <ConfigsTab server={server} /> : <Settings server={server} machine={machine} />}
           </div>
         </>
       )}

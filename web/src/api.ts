@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -44,6 +44,9 @@ export const api = {
   setup: (b: { password: string; folder: string }) => call('POST', '/api/setup', b),
   login: (password: string) => call('POST', '/api/login', { password }),
   logout: () => call('POST', '/api/logout'),
+  copies: () => call<CopyInfo>('GET', '/api/copies'),
+  setCopies: (folder: string) => call<CopyInfo>('PUT', '/api/copies', { folder }),
+  copyNow: () => call<CopyInfo>('POST', '/api/copies'),
   machine: () => call<Machine>('GET', '/api/machine'),
   versions: (type: ServerType) => call<string[]>('GET', `/api/versions/${type}`),
   sendPack: (file: File, onPercent: (percent: number) => void) => sendFile<PackUpload>(`/api/uploads/${encodeURIComponent(file.name)}`, file, onPercent),
@@ -60,6 +63,14 @@ export const api = {
   installFound: (id: string, what: 'mod' | 'datapack', project: string) => call<{ text: string }>('POST', `/api/servers/${id}/modrinth`, { what, project }),
   friendMods: (id: string) => call<FriendMod[]>('GET', `/api/servers/${id}/friends`),
   suggest: (id: string, text: string) => call<Suggestion[]>('GET', `/api/servers/${id}/suggest?text=${encodeURIComponent(text)}`),
+  health: (id: string) => call<{ health: Health | null }>('GET', `/api/servers/${id}/health`),
+  players: (id: string) => call<Players>('GET', `/api/servers/${id}/players`),
+  invite: (id: string, name: string) => call<{ text: string }>('POST', `/api/servers/${id}/players`, { name }),
+  inviteOnly: (id: string, inviteOnly: boolean) => call('PUT', `/api/servers/${id}/players`, { inviteOnly }),
+  player: (id: string, uuid: string) => call<PlayerDetails>('GET', `/api/servers/${id}/players/${uuid}`),
+  playerAct: (id: string, uuid: string, what: string, more?: string) => call<{ text: string }>('POST', `/api/servers/${id}/players/${uuid}`, { what, more }),
+  playerPoints: (id: string, uuid: string) => call<PlayerPoint[]>('GET', `/api/servers/${id}/players/${uuid}/points`),
+  giveBack: (id: string, uuid: string, backup: string) => call('POST', `/api/servers/${id}/players/${uuid}/points`, { backup }),
   datapacks: (id: string) => call<DatapackInfo[]>('GET', `/api/servers/${id}/datapacks`),
   addDatapack: (id: string, file: File, onPercent: (percent: number) => void) => sendFile<{ text: string }>(`/api/servers/${id}/datapacks/${encodeURIComponent(file.name)}`, file, onPercent),
   setDatapack: (id: string, file: string, on: boolean) => call<{ text: string }>('PATCH', `/api/servers/${id}/datapacks/${encodeURIComponent(file)}`, { on }),

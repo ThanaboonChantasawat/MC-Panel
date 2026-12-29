@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, FriendMod, LogLine, ModInfo, PackUpload, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, FriendMod, LogLine, ModInfo, PackUpload, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -17,7 +17,7 @@ import { encodeProperty, folderName } from '../server/files.ts'
 import { Mods } from '../server/mods.ts'
 import { explainMods, messageOfLine, Runner } from '../server/runner.ts'
 import { compareVersions, gameOfNeoForge, guessJava } from '../server/sources.ts'
-import { canRun, fakeJar, fakeLevel, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
+import { canRun, fakeJar, fakeLevel, fakePlayer, fakeWeb, tempDir, type FakeWeb } from './fake/world.ts'
 
 type Panel = Awaited<ReturnType<typeof buildApp>>
 const PASSWORD = 'correct horse'
@@ -53,7 +53,7 @@ class Client {
 }
 
 async function open(dataDir: string, web?: FakeWeb, stuckAfterMs?: number) {
-  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, adoptium: web.url, modrinth: web.url }
+  const urls = web && { mojang: web.url, paper: web.url, fabric: web.url, forge: web.url, forgeMaven: web.url, neoforge: web.url, adoptium: web.url, modrinth: web.url, names: web.url }
   const panel = await buildApp({ dataDir, urls, runner: { stuckAfterMs } })
   await panel.app.listen({ port: 0, host: '127.0.0.1' })
   const port = (panel.app.server.address() as net.AddressInfo).port
@@ -850,6 +850,97 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await act(paper.id, 'stop')
     await p.client.waitFor(paper.id, 'stopped')
     await online('')
+  })
+
+  test('players are listed, invited and banned, and get their lost items back', async () => {
+    const at = `/api/servers/${paper.id}/players`
+    const get = async () => (await p.client.call('GET', at)).body as Players
+    const someone = async (uuid: string) => (await get()).players.find((x) => x.uuid === uuid)
+    assert.equal((await p.client.server(paper.id)).status, 'stopped')
+
+    // While it is off, the lists are files
+    assert.equal((await p.client.call('POST', at, { name: 'bad name; stop' })).status, 400)
+    assert.equal((await p.client.call('POST', at, { name: 'Nobody_1' })).status, 404)
+    assert.equal((await p.client.call('POST', at, { name: 'Notch_2' })).status, 200)
+    const notch = '11111111-2222-3333-4444-555555555555'
+    assert.equal((await someone(notch))!.invited, true)
+    assert.equal((await p.client.call('POST', `${at}/${notch}`, { what: 'ban', more: 'Was\nrude' })).status, 200)
+    assert.equal((await someone(notch))!.banned, 'Was rude')
+    await p.client.call('POST', `${at}/${notch}`, { what: 'unban' })
+    await p.client.call('POST', `${at}/${notch}`, { what: 'uninvite' })
+    assert.equal(await someone(notch), undefined)
+    assert.equal((await p.client.call('POST', `${at}/${notch}`, { what: 'op' })).status, 404)
+    await p.client.call('PUT', at, { inviteOnly: true })
+    assert.equal((await get()).inviteOnly, true)
+
+    // Lost items
+    const mira = '00000000-0000-0000-0000-000000000000'
+    const file = path.join(paper.folder, 'world', 'playerdata', `${mira}.dat`)
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, fakePlayer('minecraft:diamond', 9))
+    await p.client.call('POST', `/api/servers/${paper.id}/backups`, { name: 'Rich' })
+    writeFileSync(file, fakePlayer('minecraft:dirt', 1))
+    const points = async () => (await p.client.call('GET', `${at}/${mira}/points`)).body as PlayerPoint[]
+    const rich = (await points())[0]!
+    assert.deepEqual([rich.items[0]!.name, rich.items[0]!.count, rich.level], ['Diamond', 9, 7])
+
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    await p.client.call('POST', `/api/servers/${paper.id}/command`, { command: 'join Mira' })
+    await until('Mira', async () => (await someone(mira))?.online)
+    const d = (await p.client.call('GET', `${at}/${mira}`)).body as PlayerDetails
+    assert.deepEqual(d.pos, [2, 64, -20])
+    assert.deepEqual(d.items.map((i) => [i.name, i.count, i.from, i.called]), [['Stone', 3, null, null], ['Wrench', 1, 'Create', "It's mine"]])
+    assert.equal((await p.client.call('POST', `${at}/${mira}/points`, { backup: rich.backup })).status, 409)
+    assert.match((await p.client.call('POST', at, { name: 'Friend_9' })).body.text, /Added Friend_9/)
+    assert.match((await p.client.call('POST', `${at}/${mira}`, { what: 'kick' })).body.message, /No player was found/)
+    assert.equal((await p.client.call('POST', `${at}/${mira}`, { what: 'mode', more: 'creative @a' })).status, 400)
+    assert.deepEqual((await p.client.call('GET', `/api/servers/${paper.id}/health`)).body.health, { tps: 12.5, ms: 80 })
+
+    // The server may stay on, as long as she is not
+    await p.client.call('POST', `/api/servers/${paper.id}/command`, { command: 'leave Mira' })
+    await until('Mira to go', async () => !(await someone(mira))?.online)
+    assert.equal((await p.client.call('POST', `${at}/${mira}/points`, { backup: rich.backup })).status, 200)
+    assert.equal(((await p.client.call('GET', `${at}/${mira}`)).body as PlayerDetails).items[0]!.name, 'Diamond')
+    assert.equal(readdirSync(path.join(paper.folder, '_aside', 'players')).length, 1)
+    await act(paper.id, 'stop')
+    await p.client.waitFor(paper.id, 'stopped')
+    await p.client.call('PUT', at, { inviteOnly: false })
+  })
+
+  test('the newest backup is also copied somewhere else, and checked there', async () => {
+    const other = tempDir('other drive')
+    const info = async () => (await p.client.call('GET', '/api/copies')).body as CopyInfo
+    const settled = async () => {
+      await p.panel.manager.copies.run()
+      return info()
+    }
+    assert.match((await p.client.call('PUT', '/api/copies', { folder: path.join(other, 'a', '\0') })).body.message, /cannot|full path|not/i)
+    assert.equal((await p.client.call('PUT', '/api/copies', { folder: other })).status, 200)
+    assert.equal((await p.client.call('POST', `/api/servers/${paper.id}/backups`, { name: 'Twice' })).status, 200)
+    const done = await settled()
+    assert.equal(done.problem, null)
+    assert.equal(done.last!.server, paper.name)
+    const first = (await backups(paper.id)).list[0]!
+    assert.ok(first.copied)
+    const copies = () => (readdirSync(other, { recursive: true }) as string[]).filter((f) => f.endsWith('.zip'))
+    const mine = copies().filter((f) => f.includes(paper.id.slice(0, 8)) && f.endsWith(path.basename(p.panel.manager.backups.find(paper.id, first.id).path)))
+    assert.equal(mine.length, 1)
+    assert.deepEqual(readFileSync(path.join(other, mine[0]!)), readFileSync(p.panel.manager.backups.find(paper.id, first.id).path))
+    assert.ok(!(readdirSync(other, { recursive: true }) as string[]).some((f) => f.endsWith('.part')))
+
+    // The other drive goes away
+    rmSync(other, { recursive: true })
+    writeFileSync(other, 'not a folder any more')
+    await p.client.call('POST', `/api/servers/${paper.id}/backups`, { name: 'Alone' })
+    assert.match((await settled()).problem!, /could not be reached/)
+    rmSync(other)
+    mkdirSync(other)
+    await p.panel.manager.copies.run(true)
+    assert.equal((await info()).problem, null)
+    assert.ok((await backups(paper.id)).list[0]!.copied)
+    await p.client.call('PUT', '/api/copies', { folder: '' })
+    assert.equal((await info()).folder, null)
   })
 
   test('datapacks are added, ordered and turned off, also while the server is on', async () => {

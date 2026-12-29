@@ -98,6 +98,16 @@ export async function buildApp(options: AppOptions) {
   // Servers
 
   app.get('/api/machine', async () => manager.machine())
+  app.get('/api/copies', async () => manager.copies.info())
+  app.put<{ Body: { folder: string } }>('/api/copies', { schema: body({ folder: text(0, 400) }) }, async (req) => {
+    await manager.copies.setFolder(req.body.folder)
+    void manager.copies.run(true)
+    return manager.copies.info()
+  })
+  app.post('/api/copies', async () => {
+    void manager.copies.run(true)
+    return manager.copies.info()
+  })
   app.get('/api/servers', async () => manager.list())
 
   app.get<{ Params: { type: ServerType } }>('/api/versions/:type', async (req) => {
@@ -248,6 +258,27 @@ export async function buildApp(options: AppOptions) {
   })
 
   app.get<ById & { Querystring: { text?: string } }>('/api/servers/:id/suggest', async (req) => manager.suggest(req.params.id, String(req.query.text ?? '').slice(0, 300)))
+
+  // Players
+
+  type ByPlayer = { Params: { id: string; uuid: string } }
+  const asks = ['op', 'deop', 'invite', 'uninvite', 'ban', 'unban', 'kick', 'mode', 'tp'] as const
+  app.get<ById>('/api/servers/:id/health', async (req) => ({ health: await manager.health(req.params.id) }))
+  app.get<ById>('/api/servers/:id/players', async (req) => manager.players(req.params.id))
+  app.post<ById & { Body: { name: string } }>('/api/servers/:id/players', { schema: body({ name: text(1, 40) }) }, async (req) => manager.invite(req.params.id, req.body.name))
+  app.put<ById & { Body: { inviteOnly: boolean } }>('/api/servers/:id/players', { schema: body({ inviteOnly: { type: 'boolean' } }) }, async (req) => {
+    await manager.inviteOnly(req.params.id, req.body.inviteOnly)
+    return { ok: true }
+  })
+  app.get<ByPlayer>('/api/servers/:id/players/:uuid', async (req) => manager.player(req.params.id, req.params.uuid))
+  app.post<ByPlayer & { Body: { what: (typeof asks)[number]; more?: string } }>('/api/servers/:id/players/:uuid', { schema: body({ what: { enum: asks }, more: text(0, 100) }, ['what']) }, async (req) =>
+    manager.playerAct(req.params.id, req.params.uuid, req.body.what, req.body.more ?? ''),
+  )
+  app.get<ByPlayer>('/api/servers/:id/players/:uuid/points', async (req) => manager.playerPoints(req.params.id, req.params.uuid))
+  app.post<ByPlayer & { Body: { backup: string } }>('/api/servers/:id/players/:uuid/points', { schema: body({ backup: text(1, 40) }) }, async (req) => {
+    await manager.giveBack(req.params.id, req.params.uuid, req.body.backup)
+    return { ok: true }
+  })
 
   // Settings files. Their names hold slashes, so they are sent as a query
 

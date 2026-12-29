@@ -13,6 +13,8 @@ export interface Urls {
   neoforge: string
   adoptium: string
   modrinth: string
+  /** Turns a player's name into their ID */
+  names: string
 }
 export const REAL_URLS: Urls = {
   mojang: 'https://piston-meta.mojang.com',
@@ -23,6 +25,7 @@ export const REAL_URLS: Urls = {
   neoforge: 'https://maven.neoforged.net/releases',
   adoptium: 'https://api.adoptium.net',
   modrinth: 'https://api.modrinth.com',
+  names: 'https://api.mojang.com',
 }
 
 export interface Resolved extends FileSource {

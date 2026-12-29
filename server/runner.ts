@@ -35,7 +35,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   private stuckTimer: NodeJS.Timeout | undefined
   private forced = false
   private stuckAfterMs: number
-  private asking = new Set<{ listen: Listen; hide: boolean; got: string[]; done: () => void }>()
+  private asking = new Set<{ listen: Listen; hide: boolean; bare: boolean; got: string[]; done: () => void }>()
 
   constructor(options: RunnerOptions = {}) {
     super()
@@ -103,11 +103,11 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   /** Gives a line to whoever asked for it. True when it should stay out of the console */
   private answers(text: string): boolean {
     const message = this.asking.size ? messageOfLine(text) : null
-    if (message === null) return false
     for (const q of this.asking) {
-      const is = q.listen(message)
+      if (message === null && !q.bare) continue
+      const is = q.listen(message ?? text)
       if (!is) continue
-      q.got.push(message)
+      q.got.push(message ?? text)
       if (is === 'done') q.done()
       return q.hide
     }
@@ -117,9 +117,10 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
   /**
    * Sends a command and waits for the answer. The listener sees each message without its prefix, and chat always starts
    * with <name>, so patterns must match from the start of the message or a player could fake the answer.
+   * bare also shows it lines without any prefix, which some answers have in the middle.
    * After the time runs out it gives what came so far, or null if the end was needed
    */
-  async ask(command: string, listen: Listen, { ms = 5000, hide = true, needEnd = true, signal }: { ms?: number; hide?: boolean; needEnd?: boolean; signal?: AbortSignal } = {}): Promise<string[] | null> {
+  async ask(command: string, listen: Listen, { ms = 5000, hide = true, needEnd = true, bare = false, signal }: { ms?: number; bare?: boolean; hide?: boolean; needEnd?: boolean; signal?: AbortSignal } = {}): Promise<string[] | null> {
     if (!this.child || this.status !== 'running') return null
     return new Promise((resolve) => {
       const end = (value: string[] | null) => {
@@ -130,7 +131,7 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
         resolve(value)
       }
       const gone = () => end(null)
-      const q = { listen, hide, got: [] as string[], done: () => end(q.got) }
+      const q = { listen, hide, bare, got: [] as string[], done: () => end(q.got) }
       const timer = setTimeout(() => end(needEnd ? null : q.got), ms)
       this.asking.add(q)
       this.once('ended', gone)

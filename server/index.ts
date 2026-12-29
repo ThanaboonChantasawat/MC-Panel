@@ -8,6 +8,8 @@ const port = Number(process.env.PORT) || 3000
 
 const panel = await buildApp({ dataDir: process.env.PANEL_DATA ?? path.join(root, 'data'), webDir: path.join(root, 'dist') })
 
+panel.manager.keepAwake = true
+
 try {
   await panel.app.listen({ port, host: '0.0.0.0' })
 } catch (e) {

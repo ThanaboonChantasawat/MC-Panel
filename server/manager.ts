@@ -8,7 +8,11 @@ import type { Readable } from 'node:stream'
 import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Commands } from './commands.ts'
+import { Players } from './players.ts'
+import { healthOf } from './health.ts'
 import { Online } from './online.ts'
+import { Awake } from './awake.ts'
+import { Copies } from './copies.ts'
 import { Configs } from './configs.ts'
 import { friendMods, friendsReadme, installMod, projectsHere } from './addons.ts'
 import { loadersOf, Modrinth, type What } from './modrinth.ts'
@@ -64,11 +68,18 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   private runnerOptions: RunnerOptions
   private entries = new Map<string, Entry>()
   private closing = false
+  /** Off in tests, which should not hold the computer awake */
+  keepAwake = false
   readonly backups: Backups
   readonly uploads: Uploads
   readonly configs: Configs
   private packs: Datapacks
   readonly modrinth: Modrinth
+  readonly copies: Copies
+  private people: Players
+  readonly awake: Awake
+  private cpu = { at: 0, idle: 0, total: 0, percent: null as number | null }
+  private disk: Machine['disk'] = null
   private clock: NodeJS.Timeout
   private stopInstallers = new AbortController()
 
@@ -88,9 +99,13 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       this.track(row)
     }
     this.backups = new Backups(db, dataDir)
+    this.backups.made = () => void this.copies.run(true)
     this.uploads = new Uploads(dataDir)
     this.configs = new Configs(db, dataDir)
     this.packs = new Datapacks(db)
+    this.people = new Players(db, this.sources.urls.names)
+    this.copies = new Copies(db, dataDir, (id) => this.entries.get(id)?.row.name ?? 'server')
+    this.awake = new Awake(() => {})
     this.modrinth = new Modrinth(this.sources.urls.modrinth)
     void this.uploads.tidy(db.servers().map((r) => (JSON.parse(db.get(`pack:${r.id}`) ?? 'null') as { file: string } | null)?.file ?? ''))
     void this.backups.tidy(db.servers()).catch(() => {})
@@ -123,7 +138,26 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       // Leave Windows about 4 GB, but never go below 2 GB on a small computer
       maxServerGb: Math.max(2, whole - 4),
       addresses: lanAddresses(),
+      cpu: this.measureCpu(),
+      disk: this.disk,
+      power: this.awake.power,
     }
+  }
+
+  private measureCpu(): number | null {
+    const now = Date.now()
+    if (now - this.cpu.at < 2000) return this.cpu.percent
+    let idle = 0
+    let total = 0
+    for (const { times } of os.cpus()) {
+      idle += times.idle
+      total += times.user + times.nice + times.sys + times.irq + times.idle
+    }
+    const percent = this.cpu.at ? Math.round((1 - (idle - this.cpu.idle) / Math.max(1, total - this.cpu.total)) * 100) : null
+    this.cpu = { at: now, idle, total, percent }
+    // The servers folder may not exist before the first server
+    void statfs(existsSync(this.root) ? this.root : os.homedir()).then((f) => (this.disk = { freeGb: Math.round((f.bavail * f.bsize) / GB), totalGb: Math.round((f.blocks * f.bsize) / GB) })).catch(() => {})
+    return percent
   }
 
   private track(row: ServerRow): Entry {
@@ -144,6 +178,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         if (!entry.safe) void this.packs.sync(row, entry.runner).catch((e) => entry.runner.say(`The datapacks could not be put in order. ${messageOf(e)}`))
       }
       wasRunning = entry.runner.status === 'running'
+      if (this.keepAwake) this.awake.set([...this.entries.values()].some((e) => e.runner.alive))
       this.changed(entry)
     })
     // A copy made while the server was going down cannot be trusted
@@ -294,6 +329,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   /** Once a minute: makes the backups that are due */
   private tick() {
+    if (!this.closing) void this.copies.run()
     for (const entry of this.shown()) {
       const { row, runner } = entry
       const { every, keep } = this.plan(row.id)
@@ -648,6 +684,51 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     return commands.suggest(text, online.players.map((p) => p.name))
   }
 
+  // Players
+
+  private ready(id: string): Entry {
+    const entry = this.entry(id)
+    if (entry.row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
+    return entry
+  }
+  players(id: string) {
+    const { row, online } = this.ready(id)
+    return this.people.list(row, online)
+  }
+  player(id: string, uuid: string) {
+    const { row, online, runner } = this.ready(id)
+    return this.people.details(row, online, runner, uuid)
+  }
+  async playerAct(id: string, uuid: string, what: Parameters<Players['act']>[4], more: string) {
+    const { row, online, runner } = this.ready(id)
+    const text = await this.people.act(row, online, runner, uuid, what, more)
+    if (runner.alive) online.soon(200)
+    return { text }
+  }
+  async invite(id: string, name: string) {
+    const { row, online, runner } = this.ready(id)
+    return { text: await this.people.invite(row, online, runner, name.trim()) }
+  }
+  async inviteOnly(id: string, on: boolean) {
+    const { row, runner } = this.ready(id)
+    await this.people.inviteOnly(row, runner, on)
+  }
+  playerPoints(id: string, uuid: string) {
+    return this.people.points(this.ready(id).row, uuid)
+  }
+  /** The player may not be on, because the server holds their data and writes it again when they leave */
+  async giveBack(id: string, uuid: string, backup: string) {
+    const entry = this.ready(id)
+    if (entry.preparing || (entry.runner.alive && entry.runner.status !== 'running')) throw new UserError('Wait until the server is fully on or off.', 409)
+    if (entry.runner.alive) await entry.online.refresh()
+    if (entry.online.players.some((p) => p.uuid === uuid)) throw new UserError('They must leave the server first. Their items can be put back once they are gone.', 409)
+    await this.run(entry, 'Putting the items back', () => this.people.giveBack(entry.row, uuid, backup))
+  }
+  health(id: string) {
+    const { row, runner } = this.ready(id)
+    return healthOf(row, runner)
+  }
+
   private nextPort() {
     const taken = new Set(this.shown().map((e) => e.row.port))
     let port = FIRST_PORT
@@ -855,5 +936,9 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     const on = [...this.entries.values()].map((e) => e.runner).filter((r) => r.alive)
     for (const r of on) r.stop()
     await Promise.all(on.map((r) => r.ended(ms)))
+    this.keepAwake = false
+    this.awake.set(false)
+    // A copy that is still going is made again next time, so it only gets a moment
+    await Promise.race([this.copies.done, new Promise((r) => setTimeout(r, 5000).unref())])
   }
 }

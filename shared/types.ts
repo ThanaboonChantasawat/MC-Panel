@@ -37,6 +37,25 @@ export interface Machine {
   /** Most memory one server may be given */
   maxServerGb: number
   addresses: string[]
+  /** How busy the processor is, in percent. null until it was measured twice */
+  cpu: number | null
+  /** The drive that holds the servers */
+  disk: { freeGb: number; totalGb: number } | null
+  power: Power
+}
+export interface Power {
+  /** Windows was asked not to sleep, which only happens while a server is on */
+  awake: boolean
+  /** null when there is no battery, or while no server is on */
+  battery: { plugged: boolean; percent: number } | null
+}
+/** The second copy of the newest backups */
+export interface CopyInfo {
+  folder: string | null
+  sameDrive: boolean
+  last: { at: string; server: string; made: string } | null
+  problem: string | null
+  working: boolean
 }
 
 export interface Session {
@@ -212,6 +231,62 @@ export interface Suggestion {
   /** Empty when it only says what to type here */
   text: string
   hint: string
+}
+export interface Health {
+  /** 20 is full speed */
+  tps: number
+  /** How long one step takes. Above 50 the server falls behind */
+  ms: number | null
+}
+export interface Item {
+  id: string
+  name: string
+  count: number
+  slot: number
+  /** The mod it comes from */
+  from: string | null
+  enchanted: boolean
+  /** The name a player gave it */
+  called: string | null
+  /** How many items are inside, for shulker boxes */
+  holds: number
+}
+export interface PlayerInfo {
+  uuid: string
+  name: string
+  online: boolean
+  op: boolean
+  invited: boolean
+  /** The reason, when banned */
+  banned: string | null
+  seen: string | null
+}
+export interface Players {
+  inviteOnly: boolean
+  checksAccounts: boolean
+  players: PlayerInfo[]
+}
+export interface PlayerDetails {
+  health: number | null
+  food: number | null
+  level: number | null
+  mode: string | null
+  place: string
+  pos: [number, number, number] | null
+  items: Item[]
+  ender: Item[]
+  stats: { hours: number; deaths: number; mobs: number }
+  /** When this was true. null when the player never joined */
+  at: string | null
+}
+export interface PlayerPoint {
+  backup: string
+  made: string
+  name: string
+  items: Item[]
+  ender: Item[]
+  level: number | null
+  health: number | null
 }
 export interface OnlinePlayer {
   name: string

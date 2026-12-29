@@ -53,6 +53,12 @@ public class FakeServer {
             }
             else if (line.matches("(minecraft:)?list uuids")) log("There are " + on.size() + " of a max of 20 players online: " + String.join(", ", on));
             else if (line.startsWith("join ")) { on.add(line.substring(5) + " (00000000-0000-0000-0000-00000000000" + on.size() + ")"); log(line.substring(5) + " joined the game"); }
+            else if (line.matches("minecraft:whitelist add \\w+")) log("Added " + line.substring(24) + " to the whitelist");
+            else if (line.matches("minecraft:kick .*")) log("No player was found");
+            else if (line.matches("minecraft:data get entity Mira Inventory")) log("Mira has the following entity data: [{count: 3, Slot: 0b, id: \"minecraft:stone\"}, {count: 1, Slot: 1b, id: \"create:wrench\", components: {\"minecraft:custom_name\": '{\"text\":\"It\\'s mine\"}'}}]");
+            else if (line.matches("minecraft:data get entity Mira Pos")) log("Mira has the following entity data: [1.5d, 64.0d, -20.2d]");
+            else if (line.matches("minecraft:data get entity \\w+ .*")) log("Found no elements matching x");
+            else if (line.equals("minecraft:tick query")) { log("The game is running normally"); log("Target tick rate: 20.0 per second."); System.out.println("Average time per tick: 80.0ms (Target: 50.0ms)"); log("Percentiles: P50: 3.9ms P95: 7.5ms P99: 16.8ms, sample: 100"); }
             else if (line.startsWith("leave ")) { String who = line.substring(6) + " "; on.removeIf(x -> x.startsWith(who)); log(line.substring(6) + " left the game"); }
             else if (line.matches("(minecraft:)?help")) for (String h : List.of("/whitelist (on|off|add)", "/gamemode <gamemode> [<target>]", "/execute (run|if)", "/bukkit:x [<args>]", "/spark [<args>]")) log(h);
             else if (line.matches("(minecraft:)?help whitelist")) for (String h : List.of("/whitelist on", "/whitelist off", "/whitelist add <targets>")) log(h);

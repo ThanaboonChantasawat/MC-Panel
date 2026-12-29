@@ -71,6 +71,14 @@ export function fakeLevel(version: string, mods: string[]): Buffer {
   )))
 }
 
+/** A player file holding one kind of item, in the form used since 1.20.5 */
+export function fakePlayer(item: string, count: number): Buffer {
+  const text = (s: string) => Buffer.concat([Buffer.from([0, Buffer.byteLength(s)]), Buffer.from(s)])
+  const tag = (type: number, name: string, body: Buffer) => Buffer.concat([Buffer.from([type]), text(name), body])
+  const one = Buffer.concat([tag(8, 'id', text(item)), tag(3, 'count', Buffer.from([0, 0, 0, count])), tag(1, 'Slot', Buffer.from([0])), Buffer.from([0])])
+  return gzipSync(tag(10, '', Buffer.concat([tag(9, 'Inventory', Buffer.concat([Buffer.from([10, 0, 0, 0, 1]), one])), tag(3, 'XpLevel', Buffer.from([0, 0, 0, 7])), Buffer.from([0])])))
+}
+
 export async function fakeWeb(): Promise<FakeWeb> {
   const dir = tempDir('web')
   const here = import.meta.dirname
@@ -150,6 +158,7 @@ export async function fakeWeb(): Promise<FakeWeb> {
     files[`/files/${id}.jar`] = modJars[id]!
     if (projects[id]!.broken) damage.add(`/files/${id}.jar`)
   }
+  json['/users/profiles/minecraft/Notch_2'] = () => ({ id: '11111111222233334444555555555555', name: 'Notch_2' })
   json['/v2/search'] = () => ({ hits: ['waystones', 'balm'].map(project), total_hits: 2 })
   const server = http.createServer(async (req, res) => {
     const [p, query] = req.url!.split('?') as [string, string | undefined]

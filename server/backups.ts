@@ -64,6 +64,8 @@ export async function hashFile(file: string, signal?: AbortSignal): Promise<stri
 
 /** Makes, restores and removes backups. The manager makes sure only one thing happens to a server at a time */
 export class Backups {
+  /** Called after each new backup */
+  made: () => void = () => {}
   private db: Db
   readonly dir: string
 
@@ -127,6 +129,7 @@ export class Backups {
         id: randomUUID(), server: row.id, made: made.toISOString(), kind, name, what, level, version: row.version, path: file, size: done.size, hash: done.hash, note, copied: null,
       }
       this.db.addBackup(backup)
+      this.made()
       return backup
     } catch (e) {
       await rm(part, { force: true, maxRetries: 5, retryDelay: 200 })

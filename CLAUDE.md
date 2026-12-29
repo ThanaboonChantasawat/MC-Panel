@@ -83,16 +83,16 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
   `server/formats.ts`). Live changes only through commands (difficulty, invite list) and Forge's own file watching. **Left out:** the
   Management Protocol of 1.21.9+, and plugin reload commands
 - [x] "Make zip for friends": the mods friends must install, leaving out server-only ones
-- [ ] A page that explains how to let friends in from outside (see `docs/api-notes.md`)
+- [x] A page that explains how to let friends in from outside, under Players (`web/src/Friends.tsx`)
 - [x] Command suggestions in the console, including commands from mods and plugins (`server/commands.ts`)
 - [x] Starter mods/plugins added when a server is created, chosen by server type (`server/starter-mods.json`)
 - [x] Delete a server: move it to Trash, put it back, or delete it forever
 - [x] Import an existing server by choosing its folder
 - [x] Bring in a single-player or Essential world: drag the world folder as a .zip, fit it to the server type and version, and list the
   mods it needs that are missing. Work on a copy
-- [ ] Second copy of the newest backup on another machine or drive (a shared folder on the PC, or an external drive). Check that the copy
-  is complete, and show clearly when the last good copy was made
-- [ ] Keep the laptop awake while a server is on, and warn when it runs on battery. Closing the lid must be set in Windows: explain how
+- [x] Second copy of the newest backup on another machine or drive (a shared folder on the PC, or an external drive). Check that the copy
+  is complete, and show clearly when the last good copy was made (`server/copies.ts`). Copies follow the newest backup of each server
+- [x] Keep the laptop awake while a server is on, and warn when it runs on battery. Closing the lid must be set in Windows: explain how (`server/awake.ts`)
 
 **Done when:** a Server Pack downloaded from CurseForge can be dragged in and played, and a restore has been tested successfully.
 Only move the real world in after this phase.
@@ -104,9 +104,9 @@ Only move the real world in after this phase.
 - [ ] Clone a server, and save one as a template for new servers
 - [ ] Tools page: best settings, find what's slow, try mod updates in a copy, check the connection, disk space (see below)
 - [ ] Map page: pre-generate with Chunky from buttons, and watch the land fill in (see below)
-- [ ] Machine status (CPU, RAM, disk), TPS and online players
-- [ ] Players page: who is on, invite, operator, game mode, teleport, kick, ban, items, lost items back (see below)
-- [ ] Quick buttons (time, weather)
+- [x] Machine status (CPU, RAM, disk), TPS and online players
+- [x] Players page: who is on, invite, operator, game mode, teleport, kick, ban, items, lost items back (see below) (`server/players.ts`)
+- [x] Quick buttons (time, weather)
 - [ ] Arclight as an extra server type (mods + plugins together), labelled "Experimental"
 - [ ] Discord webhook alerts: server crashed, backup failed, disk nearly full. Treat the webhook URL as a secret
 - [ ] Restart a server after a crash, and start the panel when the laptop boots
