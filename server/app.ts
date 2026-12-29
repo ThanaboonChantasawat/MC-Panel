@@ -247,6 +247,8 @@ export async function buildApp(options: AppOptions) {
     return { ok: true }
   })
 
+  app.get<ById & { Querystring: { text?: string } }>('/api/servers/:id/suggest', async (req) => manager.suggest(req.params.id, String(req.query.text ?? '').slice(0, 300)))
+
   // Settings files. Their names hold slashes, so they are sent as a query
 
   type ByConfig = ById & { Querystring: { file: string; text?: string } }

@@ -7,6 +7,8 @@ import path from 'node:path'
 import type { Readable } from 'node:stream'
 import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
+import { Commands } from './commands.ts'
+import { Online } from './online.ts'
 import { Configs } from './configs.ts'
 import { friendMods, friendsReadme, installMod, projectsHere } from './addons.ts'
 import { loadersOf, Modrinth, type What } from './modrinth.ts'
@@ -41,6 +43,8 @@ interface Entry {
   job: { text: string; progress: number | null; stop: AbortController; done: Promise<unknown> } | null
   /** Set while a backup before a change is being made, so many changes at once share it */
   safety: Promise<void> | null
+  commands: Commands
+  online: Online
   /** The running job itself is changing mods */
   ownJob: boolean
   /** Started without any datapacks */
@@ -123,7 +127,9 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
   }
 
   private track(row: ServerRow): Entry {
-    const entry: Entry = { row, runner: new Runner(this.runnerOptions), install: null, mods: null, preparing: false, job: null, safety: null, safe: false, ownJob: false }
+    const runner = new Runner(this.runnerOptions)
+    const paper = row.type === 'paper'
+    const entry: Entry = { row, runner, commands: new Commands(runner, paper), online: new Online(runner, paper, () => this.changed(entry)), install: null, mods: null, preparing: false, job: null, safety: null, safe: false, ownJob: false }
     this.entries.set(row.id, entry)
     let wasRunning = false
     entry.runner.on('change', () => {
@@ -134,6 +140,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         this.db.set(`since:${row.id}`, PLAYING)
         this.db.unset(`starter:${row.id}`)
         // The order and new packs are only known to the game once it runs
+        entry.online.soon(1000)
         if (!entry.safe) void this.packs.sync(row, entry.runner).catch((e) => entry.runner.say(`The datapacks could not be put in order. ${messageOf(e)}`))
       }
       wasRunning = entry.runner.status === 'running'
@@ -156,9 +163,9 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     if (this.entries.has(entry.row.id) && !hidden(entry)) this.emit('change', this.info(entry))
   }
 
-  private info({ row, runner, install, preparing, job }: Entry): ServerInfo {
+  private info({ row, runner, install, preparing, job, online }: Entry): ServerInfo {
     const { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed } = row
-    const base = { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, job: job && { text: job.text, progress: job.progress }, imported: this.db.get(`imported:${id}`) !== null }
+    const base = { id, name, type, version, java, minRam, maxRam, port, folder, lastPlayed, stuck: runner.stuck, online: online.players, maxPlayers: online.max, job: job && { text: job.text, progress: job.progress }, imported: this.db.get(`imported:${id}`) !== null }
     if (row.state === 'installing' || row.state === 'failed') {
       return { ...base, status: row.state, phase: install?.phase ?? '', progress: install ? Math.round(install.progress) : null, problem: row.problem }
     }
@@ -634,6 +641,11 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     await mkdir(this.uploads.dir, { recursive: true })
     await writeZip(to, list.map((m) => ({ full: mods.pathOf(m.file), name: `mods/${m.file}`, size: m.size, mtime: new Date(), optional: false })), { extra: { 'READ ME.txt': friendsReadme(row, list.length) } })
     return { file: to, name: `${row.name.replace(/[^\p{L}\p{M}\p{N} ._-]/gu, '').trim() || 'server'} mods for friends.zip` }
+  }
+
+  async suggest(id: string, text: string) {
+    const { commands, online } = this.entry(id)
+    return commands.suggest(text, online.players.map((p) => p.name))
   }
 
   private nextPort() {

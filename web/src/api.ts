@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -59,6 +59,7 @@ export const api = {
   findMods: (id: string, what: 'mod' | 'datapack', q: string, offset: number) => call<{ hits: FoundMod[]; total: number }>('GET', `/api/servers/${id}/modrinth?what=${what}&offset=${offset}&q=${encodeURIComponent(q)}`),
   installFound: (id: string, what: 'mod' | 'datapack', project: string) => call<{ text: string }>('POST', `/api/servers/${id}/modrinth`, { what, project }),
   friendMods: (id: string) => call<FriendMod[]>('GET', `/api/servers/${id}/friends`),
+  suggest: (id: string, text: string) => call<Suggestion[]>('GET', `/api/servers/${id}/suggest?text=${encodeURIComponent(text)}`),
   datapacks: (id: string) => call<DatapackInfo[]>('GET', `/api/servers/${id}/datapacks`),
   addDatapack: (id: string, file: File, onPercent: (percent: number) => void) => sendFile<{ text: string }>(`/api/servers/${id}/datapacks/${encodeURIComponent(file.name)}`, file, onPercent),
   setDatapack: (id: string, file: string, on: boolean) => call<{ text: string }>('PATCH', `/api/servers/${id}/datapacks/${encodeURIComponent(file)}`, { on }),

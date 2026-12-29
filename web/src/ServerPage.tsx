@@ -1,6 +1,6 @@
-import { useMutation } from '@tanstack/react-query'
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import type { LogLine, Machine, ServerInfo } from '../../shared/types.ts'
+import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
+import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import type { LogLine, Machine, ServerInfo, Suggestion } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { WorldBox } from './WorldBox.tsx'
 import { ConfigsTab } from './ConfigsTab.tsx'
@@ -59,22 +59,48 @@ function Console({ server }: { server: ServerInfo }) {
     if (follow.current && box.current) box.current.scrollTop = box.current.scrollHeight
   }, [lines])
 
+  // Suggestions
+  const late = useDeferredValue(text)
+  const [shut, setShut] = useState(false)
+  const [mark, setMark] = useState(-1)
+  const asked = useQuery({ queryKey: ['suggest', server.id, late], queryFn: () => api.suggest(server.id, late), enabled: server.status === 'running' && late.trim() !== '' && !shut, placeholderData: keepPreviousData, staleTime: 5000, retry: false })
+  const list = text.trim() && !shut && server.status === 'running' ? (asked.data ?? []).filter((s) => !s.text || s.text.toLowerCase().startsWith(text.split(' ').at(-1)!.replace(/^\//, '').toLowerCase())) : []
+  const picks = list.filter((s) => s.text)
+  const input = useRef<HTMLInputElement>(null)
+  const type = (t: string) => {
+    setText(t)
+    setMark(-1)
+    setShut(false)
+  }
+  const pick = (s: Suggestion) => {
+    type(`${text.slice(0, text.lastIndexOf(' ') + 1)}${text.startsWith('/') && !text.includes(' ') ? '/' : ''}${s.text} `)
+    input.current?.focus()
+  }
+
   const send = useMutation({ mutationFn: (c: string) => api.command(server.id, c) })
   const submit = (e: FormEvent) => {
     e.preventDefault()
+    if (picks[mark]) return pick(picks[mark])
     const c = text.trim()
     if (!c || !on) return
     past.current = [...past.current.filter((x) => x !== c), c].slice(-50)
     at.current = past.current.length
     follow.current = true
-    setText('')
+    type('')
     send.mutate(c)
   }
   const recall = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') return setShut(true)
+    if (e.key === 'Tab' && picks.length && !e.shiftKey) {
+      e.preventDefault()
+      return pick(picks[Math.max(mark, 0)]!)
+    }
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
     e.preventDefault()
+    // An old command that was brought back is walked through, everything else moves in the list
+    if (picks.length && text !== past.current[at.current]) return setMark((m) => (m + (e.key === 'ArrowUp' ? -1 : 1) + picks.length) % picks.length)
     at.current = Math.max(0, Math.min(past.current.length, at.current + (e.key === 'ArrowUp' ? -1 : 1)))
-    setText(past.current[at.current] ?? '')
+    type(past.current[at.current] ?? '')
   }
 
   return (
@@ -92,9 +118,24 @@ function Console({ server }: { server: ServerInfo }) {
         ))}
       </div>
       {send.error && <p role="alert" className="px-5 pb-3 text-bad-ink">{send.error.message}</p>}
-      <form onSubmit={submit} className="flex border-t-2 border-raised">
+      <form onSubmit={submit} className="relative flex border-t-2 border-raised">
+        {list.length > 0 && (
+          <ul id="suggestions" role="listbox" aria-label="Command suggestions" className="absolute bottom-full left-0 z-10 max-h-64 w-full max-w-lg overflow-y-auto border-2 border-raised bg-side font-mono text-sm">
+            {list.map((s) => {
+              const n = picks.indexOf(s)
+              return s.text ? (
+                <li key={s.text} id={`s-${n}`} role="option" aria-selected={n === mark} ref={(el) => { if (n === mark) el?.scrollIntoView({ block: 'nearest' }) }}>
+                  <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(s)} className={`flex min-h-11 w-full items-center gap-4 px-4 text-left ${n === mark ? 'bg-raised' : 'hover:bg-raised'}`}>
+                    <span>{s.text}</span><span className="min-w-0 truncate text-dim">{s.hint}</span>
+                  </button>
+                </li>
+              ) : <li key={s.hint} role="presentation" className="px-4 py-3 text-dim">Type {s.hint.replace(/[<>]/g, '').replace(/_/g, ' ')}</li>
+            })}
+          </ul>
+        )}
         <input
-          aria-label="Command" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={recall} disabled={!on} maxLength={500}
+          ref={input} role="combobox" aria-expanded={list.length > 0} aria-controls="suggestions" aria-autocomplete="list" aria-activedescendant={mark >= 0 ? `s-${mark}` : undefined} onBlur={() => setShut(true)}
+          aria-label="Command" value={text} onChange={(e) => type(e.target.value)} onKeyDown={recall} disabled={!on} maxLength={500}
           placeholder={on ? 'Type a command' : 'Press Play to type commands'} autoComplete="off" autoCapitalize="off" spellCheck={false}
           className="min-h-13 min-w-0 flex-1 bg-transparent px-5 font-mono placeholder:text-dim"
         />

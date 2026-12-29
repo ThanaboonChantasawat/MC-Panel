@@ -29,6 +29,7 @@ public class FakeServer {
         boolean saving = true;
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, "UTF-8"));
         boolean deaf = false;
+        List<String> on = new ArrayList<>();
         List<String> packs = new ArrayList<>();
         Path packDir = Path.of(level, "datapacks");
         if (Files.isDirectory(packDir)) try (var all = Files.list(packDir)) { all.map(f -> f.getFileName().toString()).sorted().forEach(packs::add); }
@@ -50,6 +51,14 @@ public class FakeServer {
                 Files.writeString(Path.of(level, "flushed"), "yes");
                 log("Saved the game");
             }
+            else if (line.matches("(minecraft:)?list uuids")) log("There are " + on.size() + " of a max of 20 players online: " + String.join(", ", on));
+            else if (line.startsWith("join ")) { on.add(line.substring(5) + " (00000000-0000-0000-0000-00000000000" + on.size() + ")"); log(line.substring(5) + " joined the game"); }
+            else if (line.startsWith("leave ")) { String who = line.substring(6) + " "; on.removeIf(x -> x.startsWith(who)); log(line.substring(6) + " left the game"); }
+            else if (line.matches("(minecraft:)?help")) for (String h : List.of("/whitelist (on|off|add)", "/gamemode <gamemode> [<target>]", "/execute (run|if)", "/bukkit:x [<args>]", "/spark [<args>]")) log(h);
+            else if (line.matches("(minecraft:)?help whitelist")) for (String h : List.of("/whitelist on", "/whitelist off", "/whitelist add <targets>")) log(h);
+            else if (line.matches("(minecraft:)?help whitelist add")) log("/whitelist add <targets>");
+            else if (line.matches("(minecraft:)?help execute")) for (String h : List.of("/execute run", "/execute if block <pos> <block> -> execute")) log(h);
+            else if (line.matches("(minecraft:)?help execute if")) log("/execute if block <pos> <block> -> execute");
             else if (line.equals("datapack list enabled")) {
                 StringBuilder s = new StringBuilder("There are " + packs.size() + " data pack(s) enabled: [vanilla (built-in)]");
                 for (String x : packs) s.append(", [file/" + x + " (world)]");

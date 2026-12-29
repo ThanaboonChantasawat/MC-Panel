@@ -25,6 +25,8 @@ export interface ServerInfo {
   lastPlayed: string | null
   /** Something the panel is doing with the files, such as a backup */
   job: { text: string; progress: number | null } | null
+  online: OnlinePlayer[]
+  maxPlayers: number
   /** Its folder was there before the panel, so it can also be taken off the list without touching the files */
   imported: boolean
 }
@@ -204,6 +206,16 @@ export interface FriendMod {
   include: boolean
   /** Why the panel chose so */
   why: string
+}
+
+export interface Suggestion {
+  /** Empty when it only says what to type here */
+  text: string
+  hint: string
+}
+export interface OnlinePlayer {
+  name: string
+  uuid: string
 }
 
 export interface FolderList {

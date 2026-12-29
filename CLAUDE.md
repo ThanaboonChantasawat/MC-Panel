@@ -84,7 +84,7 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
   Management Protocol of 1.21.9+, and plugin reload commands
 - [x] "Make zip for friends": the mods friends must install, leaving out server-only ones
 - [ ] A page that explains how to let friends in from outside (see `docs/api-notes.md`)
-- [ ] Command suggestions in the console, including commands from mods and plugins (see below)
+- [x] Command suggestions in the console, including commands from mods and plugins (`server/commands.ts`)
 - [x] Starter mods/plugins added when a server is created, chosen by server type (`server/starter-mods.json`)
 - [x] Delete a server: move it to Trash, put it back, or delete it forever
 - [x] Import an existing server by choosing its folder
@@ -275,7 +275,7 @@ Every new server gets a starter set. Ticked ones are installed unless the owner 
 
 - Read the commands from the running server instead of hardcoding them. After it is ready, send `help`, then
   `help <command>` for deeper levels, and parse the replies. Hide these requests and replies from the console view
-- Paper may replace `help` with its own paged version; try `minecraft:help`. Test on each server type first
+- Paper replaces `help` with its own, so there it is `minecraft:help`. Plugins without real command trees only show `<args>`
 - Cache per server. Refresh when the Minecraft version, mods or plugins change. The list in `docs/design` is sample data
 - Fill in player names from who is online. Item and block names are not covered; a helper mod for that is a later idea
 

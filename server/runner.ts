@@ -140,6 +140,11 @@ export class Runner extends EventEmitter<{ change: []; line: [LogLine]; ended: [
     })
   }
 
+  /** Sends a command that the owner did not type, so it is not shown */
+  tell(command: string) {
+    if (this.status === 'running') this.child?.stdin!.write(`${command}\n`)
+  }
+
   private finish(code: number | null, error: Error | null) {
     if (!this.child) return
     this.child = null

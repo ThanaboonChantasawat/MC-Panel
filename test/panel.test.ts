@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, FriendMod, LogLine, ModInfo, PackUpload, ServerInfo, StarterMod, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, DatapackInfo, FriendMod, LogLine, ModInfo, PackUpload, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -815,6 +815,43 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.match(props(), /motd=One/)
   })
 
+  test('the console suggests commands of this server, and knows who is on', async () => {
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    const say = (command: string) => p.client.call('POST', `/api/servers/${paper.id}/command`, { command })
+    const online = async (names: string) => {
+      for (let i = 0; i < 100; i++) {
+        const got = (await p.client.server(paper.id))!.online.map((o) => o.name).join()
+        if (got === names) return
+        await new Promise((r) => setTimeout(r, 50))
+      }
+      assert.fail(`never saw ${names} online`)
+    }
+    const from = p.panel.manager.runner(paper.id).lines.length
+    await say('join Steve')
+    await say('join .Alex')
+    await online('Steve,.Alex')
+    const of = async (text: string) => ((await p.client.call('GET', `/api/servers/${paper.id}/suggest?text=${encodeURIComponent(text)}`)).body as Suggestion[]).map((s) => s.text || s.hint)
+    assert.deepEqual(await of('w'), ['whitelist'])
+    assert.deepEqual(await of('/'), ['execute', 'gamemode', 'spark', 'whitelist'])
+    assert.deepEqual(await of('whitelist '), ['on', 'off', 'add'])
+    assert.deepEqual(await of('whitelist o'), ['on', 'off'])
+    assert.deepEqual(await of('whitelist add s'), ['Steve'])
+    assert.deepEqual(await of('gamemode c'), ['creative'])
+    assert.deepEqual(await of('gamemode creative st'), ['Steve'])
+    assert.deepEqual(await of('execute if block '), ['<pos>'])
+    assert.deepEqual(await of('execute if block 1 ~ '), ['<x y z>'])
+    assert.deepEqual(await of('execute if block 1 ~ -3 stone '), ['run', 'if'])
+    assert.deepEqual(await of('execute if block 1 ~ -3 stone run wh'), ['whitelist'])
+    assert.deepEqual(await of('nothing here'), [])
+    assert.ok(!p.panel.manager.runner(paper.id).lines.slice(from).some((l) => /whitelist \(on|panel-end|uuids|Unknown/.test(l.text)), 'the questions stay out of the console')
+    await say('leave Steve')
+    await online('.Alex')
+    await act(paper.id, 'stop')
+    await p.client.waitFor(paper.id, 'stopped')
+    await online('')
+  })
+
   test('datapacks are added, ordered and turned off, also while the server is on', async () => {
     const url = `/api/servers/${paper.id}/datapacks`
     const pack = (files: Record<string, string>, meta: object = { pack_format: 48, description: [{ text: 'Hi ' }, 'there'] }, root = '') =>
@@ -945,7 +982,8 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     const line = JSON.parse(got.split('event: line\ndata: ')[1]!.split('\n')[0]!) as LogLine
     assert.equal(line.kind, 'panel')
     stop.abort()
-    await until('the listener to be removed', () => p.panel.manager.runner(paper.id).listenerCount('line') === 0)
+    // The one that stays follows who is online
+    await until('the listener to be removed', () => p.panel.manager.runner(paper.id).listenerCount('line') === 1)
   })
 
   test('closing the panel saves running servers, and they are still there next time', async () => {
