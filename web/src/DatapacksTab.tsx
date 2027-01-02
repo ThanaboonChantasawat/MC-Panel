@@ -4,7 +4,7 @@ import { MAX_MOD_BYTES, type DatapackInfo, type ServerInfo } from '../../shared/
 import { api } from './api.ts'
 import { DropBox } from './drop.tsx'
 import { FindOnModrinth } from './Modrinth.tsx'
-import { Button, Problem } from './ui.tsx'
+import { Button, matches, Problem, SearchBox } from './ui.tsx'
 
 export function DatapacksTab({ server }: { server: ServerInfo }) {
   const client = useQueryClient()
@@ -12,6 +12,7 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
   const packs = useQuery({ queryKey: key, queryFn: () => api.datapacks(server.id) })
   const loose = useQuery({ queryKey: [...key, 'loose'], queryFn: () => api.looseDatapacks(server.id) })
   const [note, setNote] = useState('')
+  const [search, setSearch] = useState('')
   const [asking, setAsking] = useState<string | null>(null)
   const on = server.status !== 'stopped'
   const busy = !!server.job || (on && server.status !== 'running')
@@ -52,11 +53,12 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
     ;[files[i], files[i + by]] = [files[i + by]!, files[i]!]
     order.mutate([...files, ...list.filter((p) => !p.on).map((p) => p.file)])
   }
+  const shown = list.filter((p) => matches(search, p.name, p.description))
   const working = busy || flip.isPending || order.isPending || add.isPending || bring.isPending
 
   const row = (p: DatapackInfo, i: number) => (
     <li key={p.file} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-raised py-3">
-      {p.on && active.length > 1 && (
+      {p.on && active.length > 1 && !search.trim() && (
         <span className="flex">
           <button type="button" aria-label={`Move ${p.name} up`} disabled={i === 0 || working} onClick={() => shift(i, -1)} className="min-h-11 min-w-11 bg-raised disabled:opacity-40">↑</button>
           <button type="button" aria-label={`Move ${p.name} down`} disabled={i === active.length - 1 || working} onClick={() => shift(i, 1)} className="min-h-11 min-w-11 bg-raised disabled:opacity-40">↓</button>
@@ -111,8 +113,10 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
       {packs.data && list.length === 0 && <p className="text-dim">No datapacks yet.</p>}
       {list.length > 0 && (
         <section aria-label="Datapacks">
-          {active.length > 1 && <p className="pb-2 text-dim">When two packs change the same thing, the one higher up wins.</p>}
-          <ul>{list.map(row)}</ul>
+          <SearchBox label="Search these datapacks" value={search} onChange={setSearch} />
+          <p aria-live="polite" className="pt-3 pb-2 text-dim">{search.trim() && `${shown.length} found. `}{active.length} on, {list.length - active.length} off</p>
+          {active.length > 1 && !search.trim() && <p className="pb-2 text-dim">When two packs change the same thing, the one higher up wins.</p>}
+          <ul>{shown.map(row)}</ul>
         </section>
       )}
       <FindOnModrinth server={server} what="datapack" word="datapack" />

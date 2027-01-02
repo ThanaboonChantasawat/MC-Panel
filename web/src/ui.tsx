@@ -17,6 +17,13 @@ export function Button({ look = 'plain', className = '', ...rest }: ButtonHTMLAt
   )
 }
 
+/** Narrows a list on this page as you type */
+export function SearchBox({ label, value, onChange }: { label: string; value: string; onChange: (text: string) => void }) {
+  return <input type="search" className="field max-w-md" aria-label={label} placeholder={label} value={value} onChange={(e) => onChange(e.target.value)} />
+}
+/** Every word must be somewhere in the name or the file name. "fast item" finds FastItemFrames */
+export const matches = (search: string, ...texts: string[]) => search.toLowerCase().split(/\s+/).every((w) => texts.some((t) => t.toLowerCase().includes(w)))
+
 export function Problem({ children }: { children: ReactNode }) {
   return children ? (
     <p role="alert" className="border-2 border-bad bg-well px-4 py-3 text-bad-ink">

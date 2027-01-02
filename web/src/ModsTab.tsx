@@ -6,7 +6,7 @@ import { DropBox } from './drop.tsx'
 import { bytes } from './format.ts'
 import { FindOnModrinth, Suggested } from './Modrinth.tsx'
 import { UnneededMods } from './Unneeded.tsx'
-import { Problem } from './ui.tsx'
+import { matches, Problem, SearchBox } from './ui.tsx'
 
 interface Upload {
   key: number
@@ -29,6 +29,7 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
   const mods = useQuery({ queryKey: key, queryFn: () => api.mods(server.id, both) })
   const [uploads, setUploads] = useState<Upload[]>([])
   const [note, setNote] = useState('')
+  const [search, setSearch] = useState('')
   const line = useRef<Promise<void>>(Promise.resolve())
 
   const refresh = () => client.invalidateQueries({ queryKey: key })
@@ -65,6 +66,8 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
     }
   }
 
+  const shown = (mods.data ?? []).filter((m) => matches(search, m.name, m.file))
+
   return (
     <div className="flex flex-col gap-6">
       <DropBox
@@ -88,9 +91,10 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
       {mods.data?.length === 0 && <p className="text-dim">No {word}s yet.</p>}
       {!!mods.data?.length && (
         <section aria-label={plugins ? 'Plugins' : 'Mods'}>
-          <p className="pb-2 text-dim">{mods.data.filter((m) => m.on).length} on, {mods.data.filter((m) => !m.on).length} off</p>
+          <SearchBox label={`Search these ${word}s`} value={search} onChange={setSearch} />
+          <p aria-live="polite" className="pt-3 pb-2 text-dim">{search.trim() && `${shown.length} found. `}{mods.data.filter((m) => m.on).length} on, {mods.data.filter((m) => !m.on).length} off</p>
           <ul>
-            {mods.data.map((m) => (
+            {shown.map((m) => (
               <li key={m.file} className="flex items-center gap-4 border-b border-raised py-2.5">
                 <span className="min-w-0 flex-1 wrap-anywhere">
                   <span className={`font-medium ${m.on ? '' : 'text-dim'}`}>{m.name}</span>
