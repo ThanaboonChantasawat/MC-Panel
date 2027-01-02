@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, LooseDatapack, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, Unneeded, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, LooseDatapack, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, Unneeded, PlayerDetails, PlayerPoint, Players, Report, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -840,6 +840,27 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await p.client.waitFor(paper.id, 'running')
     await say(paper.id, 'crash')
     assert.match((await p.client.waitFor(paper.id, 'stopped')).problem!, /closed by itself \(code 3\)/)
+  })
+
+  test('a text for an AI chat holds the errors and nothing private', async () => {
+    const url = `/api/servers/${paper.id}/report`
+    assert.equal((await fetch(`${p.client.base}${url}`)).status, 401)
+    mkdirSync(path.join(paper.folder, 'logs'), { recursive: true })
+    const at = '[12:00:00] [Server thread/'
+    const log = path.join(paper.folder, 'logs', 'latest.log')
+    writeFileSync(log, [
+      `${at}INFO]: Starting minecraft server version 1.21.1`, `${at}ERROR]: Could not load thing 1`, 'java.lang.IllegalStateException: bad', ...Array.from({ length: 40 }, (_, i) => `\tat some.mod.Thing.run${i}(Thing.java:${i})`), 'Caused by: java.io.IOException: the real reason',
+      ...Array.from({ length: 50 }, (_, i) => `${at}ERROR]: Broken recipe ${i}`), `${at}WARN]: Can't keep up`,
+      `${at}INFO]: Mira[/203.0.113.9:50123] logged in with entity id 5`, `${at}INFO]: Mira[/[2001:db8:0:1::5]:50123] logged in`, `${at}INFO]: <Mira> my secret plan`, `${at}INFO]: [Not Secure] <Mira> another plan`,
+      `${at}INFO]: Loading C:\\Users\\Somchai\\x with jei 15.20.0.106 (jei), version 2.3.4.5`, `${at}INFO]: Banned 198.51.100.7: bye`, `${at}INFO]: rcon.password=hunter2`,
+    ].join('\r\n'))
+    const { text, errors } = (await p.client.call('GET', url)).body as Report
+    assert.equal(errors, 2)
+    for (const want of ['Minecraft 1.21.1, paper', 'the real reason', '(said 50 times)', "Can't keep up", 'closed by itself (code 3)', 'Mira[/[IP hidden]:50123] logged in', 'jei 15.20.0.106', 'version 2.3.4.5', 'Banned [IP hidden]', '12:00:00', 'C:\\Users\\me\\x']) assert.ok(text.includes(want), want)
+    for (const no of ['203.0.113', '198.51', '2001:db8', 'secret plan', 'another plan', 'Somchai', 'hunter2', 'run30(']) assert.ok(!text.includes(no), no)
+    writeFileSync(log, Array.from({ length: 3000 }, (_, i) => `${at}ERROR]: ${String.fromCharCode(97 + (i % 26), 97 + (Math.floor(i / 26) % 26), 97 + Math.floor(i / 676))} ${'x'.repeat(300)}`).join('\n'))
+    assert.ok(((await p.client.call('GET', url)).body as Report).text.length < 40_000)
+    rmSync(log)
   })
 
   test('a server starts again after a crash, but not for ever', async () => {

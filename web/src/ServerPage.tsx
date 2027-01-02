@@ -14,6 +14,7 @@ import { CopyBox } from './CopyBox.tsx'
 import { CrashBox, PastCrashBox } from './CrashBox.tsx'
 import { ToolsTab } from './ToolsTab.tsx'
 import { ModsTab } from './ModsTab.tsx'
+import { ForAi } from './ForAi.tsx'
 import { BlockBar, Button, copyText, Problem } from './ui.tsx'
 
 export const TYPE_NAMES = { vanilla: 'Vanilla', paper: 'Paper', fabric: 'Fabric', forge: 'Forge', neoforge: 'NeoForge', arclight: 'Arclight' }
@@ -110,6 +111,8 @@ function Console({ server }: { server: ServerInfo }) {
   }
 
   return (
+    <>
+    <ForAi server={server} />
     <section aria-label="Console" className="flex min-h-96 flex-1 flex-col bg-well">
       <div
         ref={box} tabIndex={0} role="log" aria-label="Server messages"
@@ -148,6 +151,7 @@ function Console({ server }: { server: ServerInfo }) {
         <Button type="submit" disabled={!on}>Send</Button>
       </form>
     </section>
+    </>
   )
 }
 

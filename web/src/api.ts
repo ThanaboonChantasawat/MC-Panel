@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, LooseDatapack, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Report, Suggestion, FoundMod, FriendMod, LooseDatapack, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -76,6 +76,7 @@ export const api = {
   space: (id: string) => call<SpaceInfo>('GET', `/api/servers/${id}/space`),
   pastCrash: (id: string) => call<{ past: PastCrash | null }>('GET', `/api/servers/${id}/crashed`),
   seenCrash: (id: string) => call('DELETE', `/api/servers/${id}/crashed`),
+  report: (id: string) => call<Report>('GET', `/api/servers/${id}/report`),
   crash: (id: string) => call<{ crash: Crash | null }>('GET', `/api/servers/${id}/crash`),
   trial: (id: string) => call<{ trial: Trial | null }>('GET', `/api/servers/${id}/updates`),
   updates: (id: string, what: 'look' | 'try' | 'apply') => call<{ updates: ModUpdate[]; unknown: number }>('POST', `/api/servers/${id}/updates`, { what }),

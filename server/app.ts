@@ -338,6 +338,7 @@ export async function buildApp(options: AppOptions) {
   )
   app.get<ById>('/api/servers/:id/connection', async (req) => manager.checkConnection(req.params.id))
   app.get<ById>('/api/servers/:id/space', async (req) => manager.space(req.params.id))
+  app.get<ById>('/api/servers/:id/report', async (req) => manager.report(req.params.id))
   app.get<ById>('/api/servers/:id/crash', async (req) => ({ crash: await manager.crash(req.params.id) }))
 
   /** The last crash, also when the server is on again */

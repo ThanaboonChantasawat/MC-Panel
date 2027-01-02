@@ -502,6 +502,14 @@ export const MAX_PACK_BYTES = 8 * 1024 ** 3
 
 export const MAX_MOD_BYTES = 512 * 1024 * 1024
 
+/** A text about this server to paste into an AI chat */
+export interface Report {
+  text: string
+  /** How many different errors are in it */
+  errors: number
+  crashed: boolean
+}
+
 export interface ModInfo {
   /** The name on disk, which ends in .disabled while the mod is off */
   file: string

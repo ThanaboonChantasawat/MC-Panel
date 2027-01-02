@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import { hasPlugins, loaderOf } from '../shared/types.ts'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, Unneeded, WorldUpload, DatapackInfo, LooseDatapack, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, PastCrash, Slow, ToolsInfo } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, Unneeded, WorldUpload, DatapackInfo, LooseDatapack, FoundMod, FriendMod, ModUpdate, Report, Template, Trial, Crash, PastCrash, Slow, ToolsInfo } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Commands } from './commands.ts'
 import { Players } from './players.ts'
@@ -17,6 +17,7 @@ import { Awake } from './awake.ts'
 import { copyServer } from './clone.ts'
 import { applyUpdates, findUpdates } from './updates.ts'
 import { explainCrash } from './crash.ts'
+import { makeReport } from './report.ts'
 import { checkConnection, findSlow, presets, PROPS, space } from './tools.ts'
 import { Copies } from './copies.ts'
 import { Configs } from './configs.ts'
@@ -1064,6 +1065,28 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     const f = await statfs(row.folder).catch(() => null)
     return space(row, this.db, trash, f && f.bavail * f.bsize)
   }
+  async report(id: string): Promise<Report> {
+    const entry = this.ready(id)
+    const { row, runner } = entry
+    const loader = loaderOf(row)
+    const list = async (plugins: boolean) => (await this.mods(id, plugins).list().catch(() => [])).map((m) => `${m.name}${m.version ? ` ${m.version}` : ''}${m.on ? '' : ' (off)'}`)
+    const lists = [
+      ...(loader === 'vanilla' || row.type === 'paper' ? [] : [{ name: 'Mods', items: await list(false) }]),
+      ...(hasPlugins(row.type) ? [{ name: 'Plugins', items: await list(row.type !== 'paper') }] : []),
+      { name: 'Datapacks', items: (await this.packs.list(row).catch(() => [])).map((d) => `${d.name}${d.on ? '' : ' (off)'}`) },
+    ].filter((l) => l.items.length)
+    const { totalGb } = this.machine()
+    const past = JSON.parse(this.db.get(`crash:${id}`) ?? 'null') as PastCrash | null
+    const crash = runner.problem ? { since: runner.startedAt, log: [], at: null } : past && { since: Date.parse(past.at) - 5 * 60_000, log: past.crash?.log ?? [], at: new Date(past.at).toString().slice(4, 21) }
+    return makeReport({
+      folder: row.folder, lists, since: runner.startedAt, lines: runner.lastRun(), crash,
+      facts: [
+        `Minecraft ${row.version}, ${row.type}${row.build ? ` ${row.build}` : ''}`, `Java ${row.java}, may use ${row.maxRam} GB of memory. The computer has ${totalGb} GB`, `Windows, run without a window by a web panel`,
+        `Right now: ${runner.status}`, ...(runner.problem ? [`The panel says: ${runner.problem}`] : []),
+      ],
+    })
+  }
+
   /** null when it did not crash */
   async crash(id: string): Promise<Crash | null> {
     const { row, runner } = this.ready(id)
