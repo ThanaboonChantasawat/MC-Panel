@@ -7,7 +7,7 @@ import { MAX_MOD_BYTES, type ModAdded, type ModInfo, type Loader } from '../shar
 import { UserError } from './errors.ts'
 import { compareVersions } from './sources.ts'
 import { saveUpload } from './uploads.ts'
-import { readZipFiles, readZipTexts } from './zip.ts'
+import { listZip, readZipFiles, readZipTexts } from './zip.ts'
 
 const OFF = '.disabled'
 
@@ -35,6 +35,12 @@ export interface JarFacts {
   version: string | null
   kinds: Kind[]
   clientOnly: boolean
+  /** IDs it cannot run without on a server */
+  needs: string[]
+  /** Other IDs it can stand in for */
+  gives: string[]
+  /** It asks for the game or loader only in the players' own game. That is a hint, not a promise */
+  clientHint: boolean
 }
 
 const MANIFEST = 'META-INF/MANIFEST.MF'
@@ -57,7 +63,7 @@ const yamlText = (text: string, key: string) =>
 /** Reads what a jar says about itself. Anything it does not say stays null or empty */
 export async function inspectJar(file: string | Buffer): Promise<JarFacts> {
   const texts = await readZipTexts(file, [MANIFEST, ...Object.keys(FILES)])
-  const facts: JarFacts = { ids: [], name: null, version: null, kinds: [], clientOnly: false }
+  const facts: JarFacts = { ids: [], name: null, version: null, kinds: [], clientOnly: false, needs: [], gives: [], clientHint: false }
   for (const [name, kind] of Object.entries(FILES)) {
     const text = texts.get(name)
     if (text === undefined) continue
@@ -69,6 +75,14 @@ export async function inspectJar(file: string | Buffer): Promise<JarFacts> {
         facts.name ??= tomlText(part, 'displayName')
         facts.version ??= tomlText(part, 'version')
       }
+      for (const part of text.split(/^\s*(?=\[)/m).filter((p) => /^\[\[\s*dependencies\b/.test(p))) {
+        const id = tomlText(part, 'modId')
+        const client = /^client$/i.test(tomlText(part, 'side') ?? '')
+        if (client && /^(minecraft|forge|neoforge)$/.test(id ?? '')) facts.clientHint = true
+        const type = tomlText(part, 'type')
+        const must = type ? type.toLowerCase() === 'required' : !/^\s*mandatory\s*=\s*false/m.test(part)
+        if (id && must && !client) facts.needs.push(id)
+      }
       if (/^\s*clientSideOnly\s*=\s*true/m.test(text)) facts.clientOnly = true
     } else if (name === 'fabric.mod.json') {
       try {
@@ -78,6 +92,8 @@ export async function inspectJar(file: string | Buffer): Promise<JarFacts> {
         if (typeof json.name === 'string') facts.name ??= json.name
         if (typeof json.version === 'string') facts.version ??= json.version
         if (json.environment === 'client') facts.clientOnly = true
+        facts.needs.push(...Object.keys(json.depends ?? {}))
+        if (Array.isArray(json.provides)) facts.gives.push(...json.provides.filter((x: unknown) => typeof x === 'string'))
       } catch {}
     } else if (kind === 'plugin') {
       const id = yamlText(text, 'name')
@@ -91,7 +107,7 @@ export async function inspectJar(file: string | Buffer): Promise<JarFacts> {
   return facts
 }
 
-const NOTHING: JarFacts = { ids: [], name: null, version: null, kinds: [], clientOnly: false }
+const NOTHING: JarFacts = { ids: [], name: null, version: null, kinds: [], clientOnly: false, needs: [], gives: [], clientHint: false }
 const isOn = (file: string) => !file.toLowerCase().endsWith(OFF)
 const jarName = (file: string) => (isOn(file) ? file : file.slice(0, -OFF.length))
 const titleOf = (facts: JarFacts, file: string) => (facts.name ?? jarName(file).replace(/\.jar$/i, '')).slice(0, 100)
@@ -103,14 +119,30 @@ function checkName(name: string) {
   if (!/\.jar$/i.test(name)) throw new UserError('Only .jar files can be added here.')
 }
 
-/** The IDs of mods packed inside a mod. Forge and Fabric load those by themselves */
-async function innerIds(jar: string | Buffer, depth = 0): Promise<string[]> {
+/** What the mods packed inside a mod say. Forge and Fabric load those by themselves */
+async function innerFacts(jar: string | Buffer, depth = 0): Promise<JarFacts[]> {
   if (depth > 3) return []
   const inner = await readZipFiles(jar, (n) => /^META-INF\/(jarjar|jars)\/[^/]+\.jar$/.test(n), 64 * 1024 ** 2).catch(() => new Map<string, Buffer>())
-  const ids: string[] = []
-  for (const b of inner.values()) ids.push(...(await inspectJar(b).catch(() => NOTHING)).ids, ...(await innerIds(b, depth + 1)))
-  return ids
+  const all: JarFacts[] = []
+  for (const b of inner.values()) all.push(await inspectJar(b).catch(() => NOTHING), ...(await innerFacts(b, depth + 1)))
+  return all
 }
+
+/** A mod and how it hangs together with the others */
+export interface ModLinks {
+  file: string
+  name: string
+  version: string | null
+  clientOnly: boolean
+  clientHint: boolean
+  gives: string[]
+  needs: string[]
+  /** It seems to add blocks, which would vanish from the world without it */
+  blocks: boolean
+}
+
+const addsBlocks = async (jar: string, ids: string[]) =>
+  (await listZip(jar).catch(() => [])).some(({ name }) => ids.includes(/^assets\/([^/]+)\/blockstates\/[^/]+\.json$/.exec(name)?.[1] ?? ''))
 
 /** The mods or plugins of one server. Turning one off adds .disabled to its name, so the game skips it */
 export class Mods {
@@ -178,8 +210,24 @@ export class Mods {
   /** Every mod ID the game will load, also from inside other mods */
   async loadedIds(): Promise<Set<string>> {
     const on = (await this.all()).filter((m) => m.on)
-    const inner = await Promise.all(on.map((m) => innerIds(path.join(this.dir, m.file))))
-    return new Set([...on.flatMap((m) => m.ids), ...inner.flat()])
+    const inner = await Promise.all(on.map((m) => innerFacts(path.join(this.dir, m.file))))
+    return new Set([...on.flatMap((m) => m.ids), ...inner.flat().flatMap((f) => f.ids)])
+  }
+
+  /** The mods that are on, with what each one needs and brings along */
+  async links(): Promise<ModLinks[]> {
+    const out: ModLinks[] = []
+    for (const m of (await this.all()).filter((x) => x.on && !x.madeFor)) {
+      const { facts } = await this.facts(m.file)
+      const inner = await innerFacts(path.join(this.dir, m.file))
+      out.push({
+        file: m.file, name: m.name, version: m.version, clientOnly: facts.clientOnly, clientHint: facts.clientHint,
+        gives: [...facts.ids, ...facts.gives, ...inner.flatMap((f) => [...f.ids, ...f.gives])],
+        needs: [...facts.needs, ...inner.flatMap((f) => f.needs)],
+        blocks: await addsBlocks(path.join(this.dir, m.file), facts.ids),
+      })
+    }
+    return out
   }
 
   /** The game refuses to start with two copies of one mod, so the others are turned off. Returns their names */

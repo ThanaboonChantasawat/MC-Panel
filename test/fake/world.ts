@@ -148,13 +148,20 @@ export async function fakeWeb(): Promise<FakeWeb> {
   }
   // A tiny Modrinth. The starter mods here are Chunky, and spark which has no build
   const dep = (project_id: string, dependency_type = 'required') => ({ project_id, version_id: null, dependency_type })
-  const projects: Record<string, { client: string; deps?: object[]; none?: boolean; broken?: boolean }> = {
+  const projects: Record<string, { client: string; server?: string; toml?: string; more?: Record<string, string>; deps?: object[]; none?: boolean; broken?: boolean }> = {
     chunky: { client: 'optional' }, 'ferrite-core': { client: 'optional', broken: true }, spark: { client: 'optional', none: true },
     waystones: { client: 'required', deps: [dep('balm')] }, balm: { client: 'required' }, needsspark: { client: 'required', deps: [dep('balm'), dep('spark')] },
     hates: { client: 'required', deps: [dep('balm', 'incompatible')] }, serveronly: { client: 'unsupported' },
+    // Made for players: a lib that only the minimap needs, one that a normal mod needs, one with blocks, and one that also does something on a server
+    minimap: { client: 'required', server: 'unsupported', toml: '[[dependencies.minimap]]\nmodId="maplib"\nmandatory=true\nside="BOTH"\n' },
+    maplib: { client: 'required', server: 'unsupported' },
+    shader: { client: 'required', server: 'unsupported' },
+    lamps: { client: 'required', server: 'unsupported', more: { 'assets/lamps/blockstates/lamp.json': '{}' } },
+    recipes: { client: 'required', server: 'optional' },
+    needsshader: { client: 'required', toml: '[[dependencies.needsshader]]\nmodId="shader"\nmandatory=true\nside="BOTH"\n[[dependencies.needsshader]]\nmodId="minimap"\nmandatory=false\nside="BOTH"\n' },
   }
-  const modJars = Object.fromEntries(Object.keys(projects).map((id) => [id, fakeJar({ 'META-INF/mods.toml': `[[mods]]\nmodId="${id.replace('-', '')}"\nversion="1.0"\ndisplayName="${id}"\n` })]))
-  const project = (id: string) => ({ id, project_id: id, slug: id, title: id[0]!.toUpperCase() + id.slice(1), description: `About ${id}`, downloads: 1234, client_side: projects[id]!.client, server_side: 'required' })
+  const modJars = Object.fromEntries(Object.keys(projects).map((id) => [id, fakeJar({ 'META-INF/mods.toml': `[[mods]]\nmodId="${id.replace('-', '')}"\nversion="1.0"\ndisplayName="${id}"\n${projects[id]!.toml ?? ''}`, ...projects[id]!.more })]))
+  const project = (id: string) => ({ id, project_id: id, slug: id, title: id[0]!.toUpperCase() + id.slice(1), description: `About ${id}`, downloads: 1234, client_side: projects[id]!.client, server_side: projects[id]!.server ?? 'required' })
   const version = (id: string) => ({
     id: `v-${id}`, project_id: id, name: id, version_number: '1.0', version_type: 'release', date_published: '2026-01-01T00:00:00Z', game_versions: ['1.21.1'], loaders: ['forge'], dependencies: projects[id]!.deps ?? [],
     files: [{ url: `${url}/files/${id}.jar`, filename: `${id}-1.0.jar`, primary: true, size: 1, hashes: { sha1: hash('sha1', modJars[id]!), sha512: hash('sha512', modJars[id]!) } }],

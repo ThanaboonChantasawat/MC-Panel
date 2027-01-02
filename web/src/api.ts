@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -66,6 +66,8 @@ export const api = {
   starter: (type: string, version: string, build = '') => call<StarterMod[]>('GET', `/api/starter/${type}/${version}?build=${build}`),
   findMods: (id: string, what: 'mod' | 'plugin' | 'datapack', q: string, offset: number) => call<{ hits: FoundMod[]; total: number }>('GET', `/api/servers/${id}/modrinth?what=${what}&offset=${offset}&q=${encodeURIComponent(q)}`),
   installFound: (id: string, what: 'mod' | 'plugin' | 'datapack', project: string) => call<{ text: string }>('POST', `/api/servers/${id}/modrinth`, { what, project }),
+  unneeded: (id: string) => call<Unneeded>('GET', `/api/servers/${id}/unneeded`),
+  setMods: (id: string, files: string[], on: boolean) => call<{ files: string[] }>('POST', `/api/servers/${id}/unneeded`, { files, on }),
   friendMods: (id: string) => call<FriendMod[]>('GET', `/api/servers/${id}/friends`),
   suggest: (id: string, text: string) => call<Suggestion[]>('GET', `/api/servers/${id}/suggest?text=${encodeURIComponent(text)}`),
   tools: (id: string) => call<ToolsInfo>('GET', `/api/servers/${id}/tools`),

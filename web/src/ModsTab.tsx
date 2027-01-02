@@ -5,6 +5,7 @@ import { api } from './api.ts'
 import { DropBox } from './drop.tsx'
 import { bytes } from './format.ts'
 import { FindOnModrinth, Suggested } from './Modrinth.tsx'
+import { UnneededMods } from './Unneeded.tsx'
 import { Problem } from './ui.tsx'
 
 interface Upload {
@@ -109,6 +110,7 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
           </ul>
         </section>
       )}
+      {!plugins && !!mods.data?.some((m) => m.on) && <UnneededMods server={server} />}
       {mods.data && !both && <Suggested server={server} installed={mods.data.map((m) => m.name)} />}
       <FindOnModrinth server={server} what={both ? 'plugin' : 'mod'} word={word} />
       <p className="text-dim">

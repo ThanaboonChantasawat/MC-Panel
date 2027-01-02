@@ -18,7 +18,8 @@ Tried for real on 29 and 30 December 2026 on the owner's Windows 11 PC (32 GB, n
 every type installs, starts, is backed up while on, stops, is restored and starts again (Vanilla, Fabric, NeoForge and Paper 1.21.1, Forge
 1.20.1, Arclight 1.21.1 on NeoForge and Fabric). Also map, tools, mod updates in a copy, players with a stand-in player, and a Java ended from outside.
 Forge silently skips a Fabric jar, so the panel refuses wrong-loader files itself. Mods can only be changed while the server is off.
-**Not tried yet:** the laptop itself, a real player joining, a Server Pack from CurseForge, dragging with a real mouse, `start.bat`, opening with
+On 2 January 2027 `start.bat` and the New server page opened on the owner's laptop (Windows 10, 16 GB, about 11 GB used before any server).
+**Not tried yet:** a server running on the laptop, a real player joining, a Server Pack from CurseForge, dragging with a real mouse, opening with
 Windows, closing the window with Ctrl+C or X while a server is on, a real Discord webhook, a second drive, and battery readings.
 **Known gap:** a download that crawls but never fully stops does not time out and cannot be cancelled. Trying IPv6 first avoids the one
 slow route seen so far. If an install crawls on the laptop, check whether it has working IPv6 first.
@@ -71,6 +72,9 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 
 - [x] Drag a Server Pack (.zip) from the PC onto the page and unpack it as a new server (`server/packs.ts`). Tried with a pack made
   from real mods, not yet with one downloaded from CurseForge
+- [x] The Server Pack may also be a .rar. It is packed again as a .zip in a worker (`server/rar.ts`), so nothing else has to know about .rar
+- [x] Find mods the server does not need, from what the files and Modrinth say, and turn them off together (`unneededMods` in `server/addons.ts`).
+  Ticked only when sure. Never one that a mod that stays needs, and not ticked when it adds blocks
 - [x] Drag .jar files onto the page to install mods/plugins; enable/disable each one (`server/mods.ts`)
 - [x] Datapacks: drag a .zip, turn on/off, change the order (`server/datapacks.ts`). They have their own tab instead of being beside mods
 - [x] Forge (the panel runs the installer)

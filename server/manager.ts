@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import { hasPlugins, loaderOf } from '../shared/types.ts'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, WorldUpload, DatapackInfo, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, PastCrash, Slow, ToolsInfo } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, Unneeded, WorldUpload, DatapackInfo, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, PastCrash, Slow, ToolsInfo } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Commands } from './commands.ts'
 import { Players } from './players.ts'
@@ -20,7 +20,7 @@ import { explainCrash } from './crash.ts'
 import { checkConnection, findSlow, presets, PROPS, space } from './tools.ts'
 import { Copies } from './copies.ts'
 import { Configs } from './configs.ts'
-import { friendMods, friendsReadme, installMod, projectsHere } from './addons.ts'
+import { friendMods, friendsReadme, installMod, projectsHere, stillNeeded, unneededMods } from './addons.ts'
 import { loadersOf, Modrinth, type What } from './modrinth.ts'
 import { Datapacks } from './datapacks.ts'
 import { Alerts } from './alerts.ts'
@@ -767,6 +767,39 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     runner.say('It also fails without the starter set, so that is not the cause. The set is on again.')
     if (problem) runner.problem = problem
     this.changed(entry)
+  }
+
+  async unneeded(id: string): Promise<Unneeded> {
+    const { row } = this.entry(id)
+    if (row.type === 'paper' || row.type === 'vanilla') return { mods: [], kept: [], unknown: [], offline: false }
+    return unneededMods(this.modrinth, row, this.mods(id))
+  }
+
+  /** Turns several mods off, or the same ones on again. Either all of them change or none */
+  async setMods(id: string, files: string[], on: boolean): Promise<{ files: string[] }> {
+    const entry = this.entry(id)
+    const mods = this.mods(id)
+    this.mustBeOff(entry)
+    if (!on) {
+      const all = await mods.links()
+      const held = [...stillNeeded(all, new Set(files))].map(([file, by]) => `${by} needs ${all.find((m) => m.file === file)!.name}`)
+      if (held.length) throw new UserError(`Nothing was changed, because ${held.slice(0, 5).join(', and ')}. Keep both or turn both off.`, 409)
+    }
+    await this.safety(entry, 'Before changing mods')
+    return this.run(entry, on ? 'Turning mods on' : 'Turning mods off', () => this.locked(entry, async () => {
+      const done: string[] = []
+      const other = (f: string) => (on ? f.replace(/\.disabled$/i, '') : `${f}.disabled`)
+      try {
+        for (const f of files) {
+          await mods.set(f, on)
+          done.push(other(f))
+        }
+      } catch (e) {
+        for (const f of done) await mods.set(f, !on).catch(() => {})
+        throw e
+      }
+      return { files: done }
+    }))
   }
 
   async friendMods(id: string): Promise<FriendMod[]> {

@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, Unneeded, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -535,6 +535,59 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await p.client.waitFor(s.id, 'running')
     await act(s.id, 'stop')
     await p.client.waitFor(s.id, 'stopped')
+  })
+
+  test('a .rar Server Pack works too, also when it is named .zip', async () => {
+    const send = async (name: string, file: string) => {
+      const r = await fetch(`${p.client.base}/api/uploads/${encodeURIComponent(name)}`, { method: 'PUT', body: new Uint8Array(readFileSync(path.join(import.meta.dirname, 'fake', file))), headers: { 'Content-Type': 'application/octet-stream', cookie: p.client.cookie } })
+      return (await r.json()) as PackUpload & { message: string }
+    }
+    assert.match((await send('a.rar', 'locked.rar')).message, /has a password/)
+    assert.match((await send('a.7z', 'pack.rar')).message, /\.zip or \.rar/)
+    assert.deepEqual(readdirSync(path.join(dataDir, 'uploads')), [])
+    const other = await send('b.zip', 'pack.rar')
+    assert.equal(other.build, '21.1.95')
+    const up = await send('Night Pack.rar', 'pack.rar')
+    assert.deepEqual([up.name, up.type, up.version, up.build, up.mods, up.root], ['Night Pack', 'neoforge', '1.21.1', '21.1.95', 1, 'Pack/'])
+    const s = await make({ name: up.name, type: up.type, version: up.version, build: up.build, upload: up.id })
+    assert.equal((await p.client.waitFor(s.id, 'stopped')).problem, null)
+    assert.equal(read(path.join(s.folder, 'mods', 'a.jar')), 'a')
+    assert.equal(read(path.join(s.folder, 'config', 'a.toml')), 'x = 1')
+    assert.equal(read(path.join(s.folder, 'โลก', 'ก.txt')), 'hi')
+    assert.ok(!existsSync(path.join(s.folder, 'run.bat')))
+    rmSync(path.join(dataDir, 'uploads', `${other.id}.zip`))
+    assert.deepEqual(readdirSync(path.join(dataDir, 'uploads')), [], 'nothing is left behind')
+  })
+
+  test('mods a server does not need are found and turned off together', async () => {
+    const s = await make({ name: 'Tidy', type: 'forge', version: '1.21.1' })
+    await p.client.waitFor(s.id, 'stopped')
+    for (const project of ['needsshader', 'shader', 'minimap', 'maplib', 'lamps', 'recipes', 'balm']) assert.equal((await p.client.call('POST', `/api/servers/${s.id}/modrinth`, { project, what: 'mod' })).status, 200, project)
+    const dir = path.join(s.folder, 'mods')
+    const says = (id: string, more: string) => writeFileSync(path.join(dir, `${id}.jar`), fakeJar({ 'META-INF/mods.toml': `${more.startsWith('client') ? `${more}\n` : ''}[[mods]]\nmodId="${id}"\ndisplayName="${id}"\n${more.startsWith('[') ? more : ''}` }))
+    says('own', 'clientSideOnly=true')
+    says('hint', '[[dependencies.hint]]\nmodId="minecraft"\nmandatory=true\nside="CLIENT"\n')
+    says('plain', '')
+    const at = `/api/servers/${s.id}/unneeded`
+    const look = async () => (await p.client.call('GET', at)).body as Unneeded
+    const r = await look()
+    assert.deepEqual(r.mods.map((m) => [m.name, m.kind, m.ticked]), [
+      ['lamps 1.0', 'client', false], ['maplib 1.0', 'client', true], ['minimap 1.0', 'client', true], ['own', 'client', true], ['hint', 'maybe', false], ['recipes 1.0', 'maybe', false],
+    ])
+    assert.match(r.mods[0]!.why, /add blocks/)
+    assert.deepEqual([r.kept, r.unknown, r.offline], [[{ name: 'shader 1.0', by: 'needsshader' }], ['plain'], false])
+
+    const no = await p.client.call('POST', at, { files: ['maplib-1.0.jar'], on: false })
+    assert.deepEqual([no.status, no.body.message], [409, 'Nothing was changed, because minimap needs maplib. Keep both or turn both off.'])
+    assert.equal((await p.client.call('POST', at, { files: ['own.jar', '../../evil.jar'], on: false })).status, 404)
+    assert.ok(existsSync(path.join(dir, 'own.jar')), 'a change that fails halfway is undone')
+    const files = r.mods.filter((m) => m.ticked).map((m) => m.file)
+    const gone = await p.client.call('POST', at, { files, on: false })
+    assert.deepEqual(gone.body.files, files.map((f) => `${f}.disabled`))
+    assert.ok(existsSync(path.join(dir, 'minimap-1.0.jar.disabled')) && existsSync(path.join(dir, 'balm-1.0.jar')))
+    assert.deepEqual((await look()).mods.map((m) => m.name), ['lamps 1.0', 'hint', 'recipes 1.0'])
+    await p.client.call('POST', at, { files: gone.body.files, on: true })
+    assert.deepEqual((await look()).mods, r.mods)
   })
 
   test('an existing server is added without touching its files, and can be taken off the list again', async () => {

@@ -239,6 +239,25 @@ export interface FriendMod {
   why: string
 }
 
+/** A mod that is on, but that the server can probably do without */
+export interface UnneededMod {
+  file: string
+  name: string
+  /** client: only for the players' own game. maybe: the server can run without it */
+  kind: 'client' | 'maybe'
+  ticked: boolean
+  why: string
+}
+export interface Unneeded {
+  mods: UnneededMod[]
+  /** Would be in the list, but another mod that stays needs it */
+  kept: { name: string; by: string }[]
+  /** Names of mods nothing is known about */
+  unknown: string[]
+  /** Modrinth could not be reached, so only the files themselves were read */
+  offline: boolean
+}
+
 export interface Suggestion {
   /** Empty when it only says what to type here */
   text: string

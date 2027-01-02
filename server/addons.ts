@@ -1,11 +1,11 @@
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
-import { loaderOf, type FriendMod } from '../shared/types.ts'
+import { loaderOf, type FriendMod, type Unneeded, type UnneededMod } from '../shared/types.ts'
 import type { Step } from './backups.ts'
 import type { ServerRow } from './db.ts'
 import { UserError } from './errors.ts'
 import { loadersOf, starterList, type Modrinth, type ModVersion } from './modrinth.ts'
-import { inspectJar, type Mods } from './mods.ts'
+import { inspectJar, type ModLinks, type Mods } from './mods.ts'
 
 const LOADERS = { forge: 'Forge', neoforge: 'NeoForge', fabric: 'Fabric', paper: 'Paper', vanilla: 'Vanilla' }
 const nameOf = (row: ServerRow) => LOADERS[loaderOf(row)]
@@ -71,6 +71,68 @@ export async function installMod(modrinth: Modrinth, row: ServerRow, mods: Mods,
     await Promise.all(got.map((g) => rm(g.file, { force: true }).catch(() => {})))
   }
   return { added: added.reverse(), files, notes }
+}
+
+/** For each mod that is to go and is still needed: the name of a mod that stays and needs it */
+export function stillNeeded(all: ModLinks[], leaving: Set<string>): Map<string, string> {
+  const held = new Map<string, string>()
+  const gone = new Set(leaving)
+  // A mod that is held back stays, so what it needs has to stay too
+  for (let again = true; again; ) {
+    again = false
+    const stays = all.filter((m) => !gone.has(m.file))
+    const have = new Set(stays.flatMap((m) => m.gives))
+    for (const m of all.filter((x) => gone.has(x.file))) {
+      const by = stays.find((s) => s.needs.some((id) => !have.has(id) && m.gives.includes(id)))
+      if (!by) continue
+      held.set(m.file, by.name)
+      gone.delete(m.file)
+      again = true
+    }
+  }
+  return held
+}
+
+const label = (m: { name: string; version: string | null }) => (m.version ? `${m.name} ${m.version}` : m.name)
+
+/** Finds mods the server can do without, from what the files and Modrinth say. Nothing is changed */
+export async function unneededMods(modrinth: Modrinth, row: ServerRow, mods: Mods): Promise<Unneeded> {
+  const all = await mods.links()
+  const about = new Map<string, { slug: string; client: string; server: string }>()
+  let offline = false
+  try {
+    const here = await projectsHere(modrinth, mods)
+    for (const p of await modrinth.projects([...here.keys()])) about.set(here.get(p.id)!.file, { slug: p.slug, client: p.client_side, server: p.server_side })
+  } catch {
+    offline = true
+  }
+  const starters = new Set((await starterList(row.type)).map((s) => s.slug))
+  const found: UnneededMod[] = []
+  const unknown: string[] = []
+  for (const m of all) {
+    const a = about.get(m.file)
+    const client = m.clientOnly || a?.server === 'unsupported'
+    // A mod that helps both sides is there for a reason. Only ones made for players first are worth a question
+    const maybe = a ? a.server === 'optional' && a.client === 'required' : m.clientHint
+    if (a && starters.has(a.slug)) continue
+    if (client || maybe) {
+      const why = client ? (m.clientOnly ? 'The mod itself says it is only for the players’ own game' : 'Modrinth says it does nothing on a server')
+        : a ? 'The server runs without it, but it may do something extra there' : 'It looks made for the players’ own game, but that is not certain'
+      found.push({ file: m.file, name: label(m), kind: client ? 'client' : 'maybe', ticked: client && !m.blocks, why: m.blocks ? `${why}. It seems to add blocks, which would vanish from the world` : why })
+    } else if (!a || a.server === 'unknown') unknown.push(label(m))
+  }
+  // Each doubtful one is looked at alone, as if only the sure ones leave with it
+  const sure = found.filter((f) => f.kind === 'client').map((f) => f.file)
+  const held = new Map<string, string>()
+  for (const f of found) {
+    const by = stillNeeded(all, new Set([...sure, f.file])).get(f.file)
+    if (by) held.set(f.file, by)
+  }
+  return {
+    mods: found.filter((f) => !held.has(f.file)).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'client' ? -1 : 1)),
+    kept: found.filter((f) => held.has(f.file)).map((f) => ({ name: f.name, by: held.get(f.file)! })),
+    unknown, offline,
+  }
 }
 
 /** Which mods friends need in their own game, and why the panel thinks so */
