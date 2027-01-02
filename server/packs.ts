@@ -126,7 +126,7 @@ export async function inspectPack(look: Look): Promise<PackFacts> {
   if (root === null) {
     if (client) throw new UserError('This is the pack for players, not for servers. On the pack’s CurseForge page, open Files, pick the version, and download its Server Pack.')
     if (names.some((n) => /(^|\/)level\.dat$/.test(n))) throw new UserError('This is a world, not a Server Pack. Make a server first, then add the world under Settings.')
-    throw new UserError('This zip does not look like a Server Pack. It should hold a mods folder.')
+    throw new UserError('This file does not look like a Server Pack. It should hold a mods folder.')
   }
   const inside = names.filter((n) => n.startsWith(root)).map((n) => n.slice(root.length))
   const mods = inside.filter((n) => /^mods\/[^/]+\.jar$/i.test(n)).length

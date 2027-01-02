@@ -27,7 +27,7 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
   const send = useMutation({
     mutationFn: async (files: File[]) => {
       const [file] = files
-      if (files.length !== 1 || !file || !/\.zip$/i.test(file.name)) throw new Error('Drop one Server Pack, as a .zip. Single mods can be added after the server is made.')
+      if (files.length !== 1 || !file || !/\.(zip|rar)$/i.test(file.name)) throw new Error('Drop one Server Pack, as a .zip or .rar. Single mods can be added after the server is made.')
       if (file.size > MAX_PACK_BYTES) throw new Error('This file is larger than 8 GB, so it cannot be used.')
       setSent(0)
       return api.sendPack(file, setSent)
@@ -84,11 +84,11 @@ export function NewServer({ onMade, onBack, onImport }: { onMade: (id: string) =
         </section>
       ) : send.isPending ? (
         <div className="flex flex-col gap-2">
-          <p aria-live="polite" className="text-soft">{sent < 100 ? `Sending the Server Pack, ${sent}%` : 'Looking inside the pack'}</p>
+          <p aria-live="polite" className="text-soft">{sent < 100 ? `Sending the Server Pack, ${sent}%` : 'Looking inside the pack. A big .rar can take a few minutes'}</p>
           <BlockBar value={sent} label="Sending the Server Pack" />
         </div>
       ) : (
-        <DropBox title="Have a modpack? Drop its Server Pack here" help="On CurseForge it is under Files, as Server Pack. Or make an empty server below." accept=".zip" onFiles={send.mutate} />
+        <DropBox title="Have a modpack? Drop its Server Pack here" help="On CurseForge it is under Files, as Server Pack. Or make an empty server below." accept=".zip,.rar" onFiles={send.mutate} />
       )}
       <Problem>{send.error?.message}</Problem>
       <div className="flex flex-wrap gap-x-14 gap-y-10">

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, readdir, rm } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { Transform, type Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -8,6 +8,7 @@ import { MAX_PACK_BYTES, type PackFacts, type PackUpload } from '../shared/types
 import { UserError } from './errors.ts'
 import { inspectWorld } from './worlds.ts'
 import { inspectPack, lookInZip } from './packs.ts'
+import { isRar, rarToZip } from './rar.ts'
 
 /** Writes a sent file to disk as it arrives, and refuses it once it passes the limit */
 export async function saveUpload(body: Readable, to: string, limit: number) {
@@ -44,7 +45,7 @@ export class Uploads {
   async tidy(keep: string[]) {
     for (const f of await readdir(this.dir).catch(() => [])) {
       const full = path.join(this.dir, f)
-      if (!keep.includes(full)) await rm(full, { force: true }).catch(() => {})
+      if (!keep.includes(full)) await rm(full, { recursive: true, force: true }).catch(() => {})
     }
   }
 
@@ -56,13 +57,18 @@ export class Uploads {
   }
 
   async addPack(name: string, body: Readable): Promise<PackUpload> {
-    if (!/\.zip$/i.test(name)) throw new UserError('A Server Pack is a .zip file.')
+    if (!/\.(zip|rar)$/i.test(name)) throw new UserError('A Server Pack is a .zip or .rar file.')
     const file = await this.save(body)
     try {
+      if (await isRar(file)) {
+        const rar = `${file}.rar`
+        await rename(file, rar)
+        await rarToZip(rar, file).finally(() => rm(rar, { force: true }).catch(() => {}))
+      }
       const facts = await inspectPack(await lookInZip(file))
       const id = path.basename(file, '.zip')
       this.packs.set(id, { file, facts })
-      const title = name.replace(/\.zip$/i, '').replace(/[-_ ]*server[-_ ]*(pack|files)?/i, ' ').replace(/[_+]/g, ' ').replace(/\s+/g, ' ').trim()
+      const title = name.replace(/\.(zip|rar)$/i, '').replace(/[-_ ]*server[-_ ]*(pack|files)?/i, ' ').replace(/[_+]/g, ' ').replace(/\s+/g, ' ').trim()
       return { ...facts, id, name: title.slice(0, 60) || 'Modpack' }
     } catch (e) {
       await rm(file, { force: true })
