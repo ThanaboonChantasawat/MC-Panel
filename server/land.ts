@@ -1,6 +1,7 @@
 import { mkdir, open, readdir, readFile, rm, stat, statfs } from 'node:fs/promises'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
+import { chunksIn, hasTwoSizes } from '../shared/area.ts'
 import { hasPlugins, type Land, type LandJob, type LandRegion } from '../shared/types.ts'
 import { levelName } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
@@ -19,6 +20,7 @@ const CHUNK = 12 * 1024
 /** A picture of land that keeps changing is drawn again after this long */
 const REDRAW_MS = 60_000
 const DIM = /^[a-z0-9_.-]+:[a-z0-9_.-]+$/
+export const MIN_RADIUS = 100
 export const MAX_RADIUS = 20_000
 
 const KNOWN: [string, string, string[]][] = [
@@ -32,6 +34,20 @@ export async function spawnOf(row: ServerRow): Promise<[number, number, number] 
     const level = asMap(readNbt(await readFile(path.join(row.folder, await levelName(row.folder), 'level.dat'))).Data)
     const pos = asList(asMap(level.spawn).pos).length === 3 ? asList(asMap(level.spawn).pos) : [level.SpawnX, level.SpawnY, level.SpawnZ]
     return pos.every((n) => typeof n === 'number') ? (pos as [number, number, number]) : null
+  } catch {
+    return null
+  }
+}
+
+/** The world border, or null when it is as wide as the game makes it. Since 26.1 each world keeps its own */
+async function borderOf(base: string, dim: string): Promise<Land['border']> {
+  try {
+    const own = await readFile(path.join(base, 'dimensions', dim.replace(':', '/'), 'data/minecraft/world_border.dat')).catch(() => null)
+    const b = own && asMap(readNbt(own).data)
+    const old = !b && dim === 'minecraft:overworld' ? asMap(readNbt(await readFile(path.join(base, 'level.dat'))).Data) : null
+    const [x, z, size] = (b ? [b.center_x, b.center_z, b.size] : [old?.BorderCenterX, old?.BorderCenterZ, old?.BorderSize]).map(Number) as [number, number, number]
+    const radius = Math.ceil(size / 2)
+    return Number.isFinite(x + z) && radius >= MIN_RADIUS && radius <= MAX_RADIUS ? { x: Math.round(x), z: Math.round(z), radius } : null
   } catch {
     return null
   }
@@ -56,7 +72,9 @@ export class LandMaker {
     this.db = db
     this.pictures = pictures
     this.turnOff = turnOff
-    this.job = JSON.parse(db.get(`land:${row.id}`) ?? 'null')
+    const job = JSON.parse(db.get(`land:${row.id}`) ?? 'null') as LandJob | null
+    // Ones from before there were shapes were all square
+    this.job = job && { ...job, shape: job.shape ?? 'square', order: job.order ?? 'region', radiusZ: job.radiusZ ?? job.radius }
     runner.on('line', (l) => l.kind === 'out' && l.text.includes('[Chunky]') && this.heard(messageOfLine(l.text) ?? ''))
   }
 
@@ -93,24 +111,25 @@ export class LandMaker {
 
   /** Chunky's own words are read from the start of the message, so chat cannot fake them */
   private async tell(command: string, good: RegExp): Promise<string> {
-    const said = await this.runner.ask(`chunky ${command}`, (m) => (good.test(m) || /^Unknown or incomplete|^Incorrect argument|^\[Chunky\].*chunky confirm/.test(m) ? 'done' : null), { ms: 5000 })
+    const said = await this.runner.ask(`chunky ${command}`, (m) => (good.test(m) || /^Unknown or incomplete|^Incorrect argument|^\[Chunky\].*chunky confirm/.test(m) ? 'done' : null), { ms: 15_000 })
     const text = said?.at(-1) ?? ''
     if (/^Unknown or/.test(text)) throw new UserError('Chunky is not on this server. Add it under Mods first.', 409)
     if (!good.test(text) && !/chunky confirm/.test(text)) throw new UserError('Chunky did not answer. Look at the console, then try again.', 502)
     return text
   }
 
-  async start(input: Pick<LandJob, 'dim' | 'x' | 'z' | 'radius' | 'calm' | 'off'>) {
+  async start(input: Pick<LandJob, 'dim' | 'x' | 'z' | 'radius' | 'radiusZ' | 'shape' | 'order' | 'calm' | 'off'>) {
     if (this.runner.status !== 'running') throw new UserError('Turn the server on first.', 409)
     if (this.job && this.job.state !== 'done') throw new UserError('Land is already being made. Cancel that first.', 409)
     if (!DIM.test(input.dim)) throw new UserError('Unknown world.')
     const free = await this.freeBytes()
-    const need = ((input.radius * 2) / 16) ** 2 * CHUNK
+    const need = chunksIn(input) * CHUNK
     if (free !== null && free - need < SPARE) throw new UserError(`This could need about ${Math.ceil(need / GB)} GB, and the drive has ${Math.floor(free / GB)} GB free. Choose a smaller area.`)
     await this.tell(`world ${await this.named(input.dim)}`, /^\[Chunky\] World changed/)
-    await this.tell('shape square', /^\[Chunky\] Shape changed/)
+    await this.tell(`shape ${input.shape}`, /^\[Chunky\] Shape changed/)
     await this.tell(`center ${input.x} ${input.z}`, /^\[Chunky\] Center changed/)
-    await this.tell(`radius ${input.radius}`, /^\[Chunky\] Radius changed/)
+    await this.tell(`radius ${input.radius}${hasTwoSizes(input.shape) ? ` ${input.radiusZ}` : ''}`, /^\[Chunky\] Radius changed/)
+    await this.tell(`pattern ${input.order}`, /^\[Chunky\] Pattern changed/)
     await this.tell('quiet 5', /^\[Chunky\] Quiet interval/)
     this.job = { ...input, state: 'run', percent: 0, left: null, rate: null }
     this.set({})
@@ -243,6 +262,7 @@ export class LandMaker {
     const free = await this.freeBytes()
     return {
       now, dims: dims.map(({ id, name }) => ({ id, name })), dim: here.id, regions, spawn: spawn && here.id === 'minecraft:overworld' ? [spawn[0], spawn[2]] : null,
+      border: await borderOf(path.join(this.row.folder, await levelName(this.row.folder)), here.id),
       players: (await this.where()).filter((p) => p.dim === here.id), job: this.job, chunky, freeGb: free === null ? null : Math.floor(free / GB), drawing: old.length,
     }
   }

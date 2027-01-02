@@ -19,7 +19,8 @@ every type installs, starts, is backed up while on, stops, is restored and start
 1.20.1, Arclight 1.21.1 on NeoForge and Fabric). Also map, tools, mod updates in a copy, players with a stand-in player, and a Java ended from outside.
 Forge silently skips a Fabric jar, so the panel refuses wrong-loader files itself. Mods can only be changed while the server is off.
 On 2 January 2027 `start.bat` and the New server page opened on the owner's laptop (Windows 10, 16 GB, about 11 GB used before any server).
-**Not tried yet:** a server running on the laptop, a real player joining, a Server Pack from CurseForge, dragging with a real mouse, opening with
+The same day a COBBLEVERSE server (Fabric 1.21.1) ran there, and the game on the PC saw it in its server list.
+**Not tried yet:** a real player joining, a Server Pack from CurseForge, dragging with a real mouse, opening with
 Windows, closing the window with Ctrl+C or X while a server is on, a real Discord webhook, a second drive, and battery readings.
 **Known gap:** a download that crawls but never fully stops does not time out and cannot be cancelled. Trying IPv6 first avoids the one
 slow route seen so far. If an install crawls on the laptop, check whether it has working IPv6 first.
@@ -269,7 +270,7 @@ Every new server gets a starter set. Ticked ones are installed unless the owner 
 
 ### Map and pre-generation
 
-- Control Chunky through the console: `chunky world`, `spawn` or `center`, `radius`, `start`, `pause`, `continue`, `cancel`.
+- Control Chunky through the console: `chunky world`, `shape`, `center`, `radius`, `pattern`, `start`, `pause`, `continue`, `cancel`.
   If Chunky is missing, offer to install it. Get percent, speed and time left from its progress messages
 - Draw the map without any extra mod: each `.mca` region file begins with a 4096-byte table of 1024 entries, one per chunk.
   A non-zero entry means that chunk is saved. Read only that header, read-only, and only for files that changed
@@ -278,6 +279,7 @@ Every new server gets a starter set. Ticked ones are installed unless the owner 
 - One color for "saved" at once, then real land colors from chunk data, drawn in a worker and kept in `data/land/`. Chunks from before 1.18
   stay in one color. 26.4 stores blocks and `status` under other names than 1.21: look at real files when a new version comes
 - Show players and spawn. "Pause while someone is playing" and "Turn off when done" are done by the panel
+- Shapes, order and a second size are under "More choices" (`shared/area.ts`). Left out: `csv` and `world` patterns, `silent`, and `border`, which needs ChunkyBorder
 - Check free disk space before starting and pause when it runs low
 - Never offer `chunky trim` as a simple button: it deletes land. If added later, force a backup and show what will go
 - For a full 3D view, link to or embed BlueMap when it is installed

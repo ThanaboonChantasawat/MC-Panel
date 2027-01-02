@@ -83,7 +83,7 @@ export const api = {
   templates: () => call<Template[]>('GET', '/api/templates'),
   dropTemplate: (id: string) => call('DELETE', `/api/templates/${id}`),
   land: (id: string, dim: string, since: number) => call<Land>('GET', `/api/servers/${id}/land?dim=${encodeURIComponent(dim)}&since=${since}`),
-  makeLand: (id: string, what: 'start' | 'pause' | 'resume' | 'cancel', area?: Pick<LandJob, 'dim' | 'x' | 'z' | 'radius' | 'calm' | 'off'>) => call('POST', `/api/servers/${id}/land`, { what, area }),
+  makeLand: (id: string, what: 'start' | 'pause' | 'resume' | 'cancel', area?: Pick<LandJob, 'dim' | 'x' | 'z' | 'radius' | 'radiusZ' | 'shape' | 'order' | 'calm' | 'off'>) => call('POST', `/api/servers/${id}/land`, { what, area }),
   health: (id: string) => call<{ health: Health | null }>('GET', `/api/servers/${id}/health`),
   players: (id: string) => call<Players>('GET', `/api/servers/${id}/players`),
   invite: (id: string, name: string) => call<{ text: string }>('POST', `/api/servers/${id}/players`, { name }),

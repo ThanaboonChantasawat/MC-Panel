@@ -61,10 +61,11 @@ public class FakeServer {
             else if (line.matches("minecraft:data get entity \\w+ .*")) log("Found no elements matching x");
             else if (line.equals("minecraft:tick query")) { log("The game is running normally"); log("Target tick rate: 20.0 per second."); System.out.println("Average time per tick: 80.0ms (Target: 50.0ms)"); log("Percentiles: P50: 3.9ms P95: 7.5ms P99: 16.8ms, sample: 100"); }
             else if (line.startsWith("chunky ") && Files.exists(Path.of("no-chunky"))) log("Unknown or incomplete command, see below for error");
+            else if (line.startsWith("chunky pattern ")) { Files.writeString(Path.of("chunky-said"), ", " + line, java.nio.file.StandardOpenOption.APPEND); log("[Chunky] Pattern changed to region."); }
             else if (line.startsWith("chunky world world")) log("[Chunky] World changed to world" + ".");
-            else if (line.startsWith("chunky shape ")) log("[Chunky] Shape changed to square.");
+            else if (line.startsWith("chunky shape ")) { Files.writeString(Path.of("chunky-said"), line); log("[Chunky] Shape changed to square."); }
             else if (line.startsWith("chunky center ")) log("[Chunky] Center changed to 0, 0.");
-            else if (line.startsWith("chunky radius ")) log("[Chunky] Radius changed to 300.");
+            else if (line.startsWith("chunky radius ")) { Files.writeString(Path.of("chunky-said"), ", " + line, java.nio.file.StandardOpenOption.APPEND); log("[Chunky] Radius changed to 300."); }
             else if (line.startsWith("chunky quiet ")) log("[Chunky] Quiet interval set to 5 seconds.");
             else if (line.equals("chunky start")) { log("[Chunky] Task started in minecraft:overworld for the square region centered at 0, 0 with radius 300."); log("[Chunky] Task running for minecraft:overworld. Processed: 225 chunks (14.79%), ETA: 0:00:06, Rate: 198.1 cps, Current: 7, 19"); }
             else if (line.equals("chunky pause")) log("[Chunky] Task paused for minecraft:overworld.");

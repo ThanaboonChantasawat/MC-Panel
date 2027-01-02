@@ -5,13 +5,14 @@ import { createReadStream, existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import { MAX_MOD_BYTES, MAX_PACK_BYTES, SERVER_TYPES, type FoundServer, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
+import { ORDERS, SHAPES } from '../shared/area.ts'
+import { MAX_MOD_BYTES, MAX_PACK_BYTES, SERVER_TYPES, type FoundServer, type LandJob, type LogLine, type NewServer, type ServerInfo, type ServerType, type Session } from '../shared/types.ts'
 import { Auth, COOKIE, isLocal, SESSION_DAYS } from './auth.ts'
 import { Db } from './db.ts'
 import { UserError } from './errors.ts'
 import { Startup } from './startup.ts'
 import { inspectServer, listFolders } from './import.ts'
-import { MAX_RADIUS } from './land.ts'
+import { MAX_RADIUS, MIN_RADIUS } from './land.ts'
 import { Manager } from './manager.ts'
 import type { RunnerOptions } from './runner.ts'
 import type { Urls } from './sources.ts'
@@ -366,10 +367,11 @@ export async function buildApp(options: AppOptions) {
     // The address holds the time of the picture, so a changed one has another address
     return reply.header('Content-Type', 'image/png').header('Cache-Control', 'private, max-age=86400').send(file)
   })
+  const far = { type: 'integer', minimum: MIN_RADIUS, maximum: MAX_RADIUS }
   const place = { type: 'integer', minimum: -29_000_000, maximum: 29_000_000 }
-  app.post<ById & { Body: { what: 'start' | 'pause' | 'resume' | 'cancel'; area?: { dim: string; x: number; z: number; radius: number; calm: boolean; off: boolean } } }>(
+  app.post<ById & { Body: { what: 'start' | 'pause' | 'resume' | 'cancel'; area?: Pick<LandJob, 'dim' | 'x' | 'z' | 'radius' | 'radiusZ' | 'shape' | 'order' | 'calm' | 'off'> } }>(
     '/api/servers/:id/land',
-    { schema: body({ what: { enum: ['start', 'pause', 'resume', 'cancel'] }, area: { type: 'object', additionalProperties: false, required: ['dim', 'x', 'z', 'radius', 'calm', 'off'], properties: { dim: text(3, 100), x: place, z: place, radius: { type: 'integer', minimum: 100, maximum: MAX_RADIUS }, calm: { type: 'boolean' }, off: { type: 'boolean' } } } }, ['what']) },
+    { schema: body({ what: { enum: ['start', 'pause', 'resume', 'cancel'] }, area: { type: 'object', additionalProperties: false, required: ['dim', 'x', 'z', 'radius', 'radiusZ', 'shape', 'order', 'calm', 'off'], properties: { dim: text(3, 100), x: place, z: place, radius: far, radiusZ: far, shape: { enum: SHAPES }, order: { enum: ORDERS }, calm: { type: 'boolean' }, off: { type: 'boolean' } } } }, ['what']) },
     async (req) => {
       await manager.makeLand(req.params.id, req.body.what, req.body.area)
       return { ok: true }

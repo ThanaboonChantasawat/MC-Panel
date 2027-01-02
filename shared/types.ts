@@ -1,3 +1,5 @@
+import type { Area, Order } from './area.ts'
+
 export const SERVER_TYPES = ['vanilla', 'paper', 'fabric', 'forge', 'neoforge', 'arclight'] as const
 export type ServerType = (typeof SERVER_TYPES)[number]
 /** Arclight runs on top of a mod loader. Its build says which, like "neoforge-1.0.1" */
@@ -273,11 +275,9 @@ export interface Suggestion {
   hint: string
 }
 /** Making land ahead of time with Chunky */
-export interface LandJob {
+export interface LandJob extends Area {
   dim: string
-  x: number
-  z: number
-  radius: number
+  order: Order
   /** Wait while someone is playing */
   calm: boolean
   /** Turn the server off when it is done */
@@ -304,6 +304,8 @@ export interface Land {
   dim: string
   regions: LandRegion[]
   spawn: [number, number] | null
+  /** The world border, when someone made it small enough to fill */
+  border: { x: number; z: number; radius: number } | null
   players: { name: string; x: number; z: number }[]
   job: LandJob | null
   /** Whether Chunky is there. null when this server cannot have it */

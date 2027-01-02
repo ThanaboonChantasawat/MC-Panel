@@ -1158,7 +1158,7 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     const look = async () => (await p.client.call('GET', at)).body as Land
     const say = (command: string) => p.client.call('POST', `/api/servers/${paper.id}/command`, { command })
     const state = (want: string) => until(want, async () => (await look()).job?.state === want)
-    const area = { dim: 'minecraft:overworld', x: 0, z: 0, radius: 300, calm: true, off: true }
+    const area = { dim: 'minecraft:overworld', x: 0, z: 0, radius: 300, radiusZ: 200, shape: 'ellipse', order: 'spiral', calm: true, off: true }
     const regions = path.join(paper.folder, 'world', 'region')
     mkdirSync(regions, { recursive: true })
     const file = Buffer.alloc(8192)
@@ -1178,7 +1178,9 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await act(paper.id, 'start')
     await p.client.waitFor(paper.id, 'running')
     assert.equal((await p.client.call('POST', at, { what: 'start', area: { ...area, dim: 'x; stop' } })).status, 400)
+    assert.equal((await p.client.call('POST', at, { what: 'start', area: { ...area, shape: 'square\nstop' } })).status, 400)
     assert.equal((await p.client.call('POST', at, { what: 'start', area })).status, 200)
+    assert.equal(read(path.join(paper.folder, 'chunky-said')), 'chunky shape ellipse, chunky radius 300 200, chunky pattern spiral')
     await until('progress', async () => (await look()).job?.percent === 14)
     await say('join Mira')
     await state('calm')
