@@ -111,6 +111,7 @@ Only move the real world in after this phase.
 - [x] Map page: pre-generate with Chunky from buttons, and watch the land fill in (see below) (`server/land.ts`, `server/land-worker.ts`)
 - [x] Machine status (CPU, RAM, disk), TPS and online players
 - [x] Players page: who is on, invite, operator, game mode, teleport, kick, ban, items, lost items back (see below) (`server/players.ts`)
+- [x] Picture in the server list, under Settings. The page cuts any picture to 64 by 64 (`server/icon.ts`)
 - [x] Quick buttons (time, weather)
 - [x] Arclight as an extra server type (mods + plugins together), labelled "Experimental". Minecraft 1.21.1 on NeoForge or Fabric. Its Forge
   build for 1.21.1 does not start. **Left out:** switching an existing server; make a new one and bring the world in

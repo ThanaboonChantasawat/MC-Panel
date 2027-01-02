@@ -25,7 +25,7 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
 }
 
 /** fetch cannot report how much was sent, so files go through the older request type */
-function sendFile<T>(url: string, file: File, onPercent: (percent: number) => void): Promise<T> {
+function sendFile<T>(url: string, file: Blob, onPercent: (percent: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const req = new XMLHttpRequest()
     req.open('PUT', url)
@@ -92,6 +92,9 @@ export const api = {
   playerAct: (id: string, uuid: string, what: string, more?: string) => call<{ text: string }>('POST', `/api/servers/${id}/players/${uuid}`, { what, more }),
   playerPoints: (id: string, uuid: string) => call<PlayerPoint[]>('GET', `/api/servers/${id}/players/${uuid}/points`),
   giveBack: (id: string, uuid: string, backup: string) => call('POST', `/api/servers/${id}/players/${uuid}/points`, { backup }),
+  icon: (id: string) => call<{ image: string | null }>('GET', `/api/servers/${id}/icon`),
+  setIcon: (id: string, picture: Blob) => sendFile<{ image: string | null }>(`/api/servers/${id}/icon`, picture, () => {}),
+  removeIcon: (id: string) => call<{ image: string | null }>('DELETE', `/api/servers/${id}/icon`),
   datapacks: (id: string) => call<DatapackInfo[]>('GET', `/api/servers/${id}/datapacks`),
   looseDatapacks: (id: string) => call<LooseDatapack[]>('GET', `/api/servers/${id}/loose-datapacks`),
   addLooseDatapacks: (id: string) => call<{ added: string[] }>('POST', `/api/servers/${id}/loose-datapacks`),

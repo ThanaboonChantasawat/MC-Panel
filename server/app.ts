@@ -266,6 +266,17 @@ export async function buildApp(options: AppOptions) {
     return reply.header('Content-Type', 'application/zip').header('Content-Disposition', `attachment; filename="mods.zip"; filename*=UTF-8''${encodeURIComponent(name)}`).send(stream)
   })
 
+  app.get<ById>('/api/servers/:id/icon', async (req) => manager.icon(req.params.id))
+  app.put<ById>('/api/servers/:id/icon', async (req) => {
+    try {
+      return await manager.setIcon(req.params.id, fileBody(req))
+    } catch (e) {
+      req.raw.resume()
+      throw e
+    }
+  })
+  app.delete<ById>('/api/servers/:id/icon', async (req) => manager.setIcon(req.params.id, null))
+
   app.get<ById>('/api/servers/:id/datapacks', async (req) => manager.listDatapacks(req.params.id))
   app.get<ById>('/api/servers/:id/loose-datapacks', async (req) => manager.looseDatapacks(req.params.id))
   app.post<ById>('/api/servers/:id/loose-datapacks', async (req) => manager.addLooseDatapacks(req.params.id))

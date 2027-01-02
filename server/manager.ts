@@ -34,6 +34,7 @@ import { Mods } from './mods.ts'
 import type { Change } from './formats.ts'
 import { Runner, type RunnerOptions } from './runner.ts'
 import { compareVersions, Sources, type Urls } from './sources.ts'
+import { readIcon, removeIcon, saveIcon } from './icon.ts'
 import { packTarget } from './packs.ts'
 import { Uploads } from './uploads.ts'
 import { inspectServer } from './import.ts'
@@ -625,6 +626,19 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     const { runner } = this.entry(id)
     if (runner.status === 'running') for (const c of commands) runner.send(c)
     return { waits: waits || (commands.length > 0 && runner.status !== 'running') }
+  }
+
+  // Picture
+
+  async icon(id: string): Promise<{ image: string | null }> {
+    return { image: await readIcon(this.entry(id).row.folder) }
+  }
+
+  /** The server reads it only while starting, so this is fine at any time except while files are moved */
+  async setIcon(id: string, body: Readable | null): Promise<{ image: string | null }> {
+    const { row } = this.config(id)
+    await (body ? saveIcon(row.folder, body) : removeIcon(row.folder))
+    return this.icon(id)
   }
 
   // Datapacks

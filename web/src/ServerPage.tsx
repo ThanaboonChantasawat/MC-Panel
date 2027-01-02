@@ -7,6 +7,7 @@ import { ConfigsTab } from './ConfigsTab.tsx'
 import { DatapacksTab } from './DatapacksTab.tsx'
 import { BackupsTab } from './BackupsTab.tsx'
 import { useConsole } from './live.ts'
+import { Picture } from './Picture.tsx'
 import { PlayersTab } from './PlayersTab.tsx'
 import { MapTab } from './MapTab.tsx'
 import { CopyBox } from './CopyBox.tsx'
@@ -199,6 +200,7 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
         Name in the panel
         <input className="field" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
+      <Picture server={server} />
       <div className="grid gap-8 md:grid-cols-2 md:gap-12">
         {slider('Most memory it may use', max, (n) => { setMax(n); setMin(Math.min(min, n)) }, `4 GB suits a few friends, 6 to 8 GB suits mods. This laptop has ${machine?.totalGb ?? '?'} GB.`)}
         {slider('Memory at the start', min, (n) => { setMin(n); setMax(Math.max(max, n)) }, 'Can be lower. The server takes more when it needs it.')}

@@ -1279,6 +1279,29 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.equal((await p.client.call('PATCH', `${url}/${encodeURIComponent('../x')}`, { on: false })).status, 404)
   })
 
+  test('the picture in the server list can be changed and removed', async () => {
+    const url = `/api/servers/${paper.id}/icon`
+    const file = path.join(paper.folder, 'server-icon.png')
+    const png = (width: number, more = 0) => {
+      const b = Buffer.alloc(40 + more)
+      Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b)
+      b.writeUInt32BE(width, 16)
+      b.writeUInt32BE(64, 20)
+      return b
+    }
+    const put = async (b: Buffer, cookie = p.client.cookie) => (await fetch(`${p.client.base}${url}`, { method: 'PUT', body: new Uint8Array(b), headers: { 'Content-Type': 'application/octet-stream', cookie } })).status
+    assert.equal((await p.client.call('GET', url)).body.image, null)
+    assert.equal(await put(png(64), ''), 401)
+    assert.deepEqual([await put(png(128)), await put(Buffer.from('<svg/>')), await put(png(64, 200_000))], [400, 400, 413])
+    assert.ok(!existsSync(file))
+    assert.equal(await put(png(64)), 200)
+    assert.ok(readFileSync(file).equals(png(64)))
+    assert.equal((await p.client.call('GET', url)).body.image, `data:image/png;base64,${png(64).toString('base64')}`)
+    assert.equal((await p.client.call('DELETE', url)).body.image, null)
+    assert.ok(!existsSync(file))
+    assert.ok(!readdirSync(paper.folder).some((f) => f.endsWith('.part')))
+  })
+
   test('a server goes to Trash and comes back, even if its folder name and port are taken', async () => {
     const s = await make({ name: 'Bin', type: 'vanilla' })
     await p.client.waitFor(s.id, 'stopped')
