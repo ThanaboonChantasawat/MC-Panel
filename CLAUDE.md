@@ -77,7 +77,7 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [x] Find mods the server does not need, from what the files and Modrinth say, and turn them off together (`unneededMods` in `server/addons.ts`).
   Ticked only when sure. Never one that a mod that stays needs, and not ticked when it adds blocks
 - [x] Drag .jar files onto the page to install mods/plugins; enable/disable or delete each one (`server/mods.ts`)
-- [x] Datapacks: drag a .zip, turn on/off, change the order (`server/datapacks.ts`). They have their own tab instead of being beside mods.
+- [x] Datapacks: drag a .zip, turn on/off, change the order, delete while the server is off (`server/datapacks.ts`). They have their own tab instead of being beside mods.
   A Server Pack may keep them outside the world: those are put in the world while installing, or from a button for older servers
 - [x] Forge (the panel runs the installer)
 - [x] NeoForge, the same way as Forge (`server/installer.ts`)
@@ -93,6 +93,8 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [x] Command suggestions in the console, including commands from mods and plugins (`server/commands.ts`)
 - [x] Starter mods/plugins added when a server is created, chosen by server type (`server/starter-mods.json`)
 - [x] Delete a server: move it to Trash, put it back, or delete it forever
+- [x] Start over with a new world in the same server, under Settings (`newWorld` in `server/manager.ts`). The old world is set aside and listed
+  under Backups. Datapacks are copied along if wanted, and `serverconfig` always. Checked for real on Paper and Fabric 1.21.1 and Forge 1.20.1
 - [x] Import an existing server by choosing its folder
 - [x] Bring in a single-player or Essential world: drag the world folder as a .zip, fit it to the server type and version, and list the
   mods it needs that are missing. Work on a copy

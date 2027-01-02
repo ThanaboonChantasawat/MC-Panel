@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query'
 import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { hasPlugins, type LogLine, type Machine, type ServerInfo, type Suggestion } from '../../shared/types.ts'
 import { api } from './api.ts'
+import { NewWorld } from './NewWorld.tsx'
 import { WorldBox } from './WorldBox.tsx'
 import { ConfigsTab } from './ConfigsTab.tsx'
 import { DatapacksTab } from './DatapacksTab.tsx'
@@ -225,6 +226,7 @@ function Settings({ server, machine }: { server: ServerInfo; machine?: Machine }
       </div>
       <CopyBox server={server} />
       <WorldBox server={server} />
+      <NewWorld server={server} />
       <Delete server={server} />
     </form>
   )

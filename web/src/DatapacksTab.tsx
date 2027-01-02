@@ -13,7 +13,7 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
   const loose = useQuery({ queryKey: [...key, 'loose'], queryFn: () => api.looseDatapacks(server.id) })
   const [note, setNote] = useState('')
   const [search, setSearch] = useState('')
-  const [asking, setAsking] = useState<string | null>(null)
+  const [asking, setAsking] = useState<{ file: string; do: 'off' | 'delete' } | null>(null)
   const on = server.status !== 'stopped'
   const busy = !!server.job || (on && server.status !== 'running')
   const refresh = () => client.invalidateQueries({ queryKey: ['datapacks', server.id] })
@@ -39,6 +39,11 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
     onSuccess: (r, p) => setNote(r.text && `${p.name}: ${r.text}`),
     onSettled: () => { setAsking(null); void refresh() },
   })
+  const remove = useMutation({
+    mutationFn: (p: DatapackInfo) => api.removeDatapack(server.id, p.file),
+    onSuccess: (_, p) => setNote(`${p.name} was deleted.`),
+    onSettled: () => { setAsking(null); void refresh() },
+  })
   const order = useMutation({ mutationFn: (files: string[]) => api.orderDatapacks(server.id, files), onSettled: refresh })
   const bring = useMutation({
     mutationFn: () => api.addLooseDatapacks(server.id),
@@ -54,7 +59,7 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
     order.mutate([...files, ...list.filter((p) => !p.on).map((p) => p.file)])
   }
   const shown = list.filter((p) => matches(search, p.name, p.description))
-  const working = busy || flip.isPending || order.isPending || add.isPending || bring.isPending
+  const working = busy || flip.isPending || order.isPending || add.isPending || bring.isPending || remove.isPending
 
   const row = (p: DatapackInfo, i: number) => (
     <li key={p.file} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-raised py-3">
@@ -72,14 +77,27 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
         {p.waits && <span className="block text-[15px] text-play">Used after a restart</span>}
       </span>
       {on && !p.waits && <span className="text-sm text-dim">{p.when === 'now' ? 'Applies now' : 'Needs restart'}</span>}
+      <Button aria-label={`Delete ${p.name}`} disabled={working || on} onClick={() => { setNote(''); flip.reset(); remove.reset(); setAsking(asking?.file === p.file && asking.do === 'delete' ? null : { file: p.file, do: 'delete' }) }}>Delete</Button>
       <button
         type="button" role="switch" aria-checked={p.on} aria-label={p.name} disabled={working || (on && p.world)}
-        onClick={() => (p.on && p.world ? setAsking(p.file) : flip.mutate(p))}
+        onClick={() => { remove.reset(); if (p.on && p.world) setAsking({ file: p.file, do: 'off' }); else { setAsking(null); flip.mutate(p) } }}
         className={`min-h-11 w-18 shrink-0 font-semibold disabled:cursor-not-allowed disabled:opacity-60 ${p.on ? 'bg-good text-good-ink' : 'bg-raised'}`}
       >
         {p.on ? 'On' : 'Off'}
       </button>
-      {asking === p.file && (
+      {asking?.file === p.file && asking.do === 'delete' && (
+        <div role="group" aria-label={`Delete ${p.name}?`} className="flex w-full flex-wrap items-center gap-3 bg-side p-4">
+          <div className="flex-[1_1_16rem]">
+            <p>Delete {p.name} from this server? To get it back, add the .zip again.</p>
+            {p.on && p.world && <p className="text-bad-ink">The world may not open correctly without it, and places it added can be lost.</p>}
+          </div>
+          <span className="flex flex-wrap gap-2">
+            <Button disabled={working} onClick={() => setAsking(null)}>Cancel</Button>
+            <Button look="bad" disabled={working || on} onClick={() => remove.mutate(p)}>{remove.isPending ? 'Deleting' : 'Delete file'}</Button>
+          </span>
+        </div>
+      )}
+      {asking?.file === p.file && asking.do === 'off' && (
         <div className="flex w-full flex-wrap items-center gap-3 bg-side p-4">
           <p className="flex-[1_1_16rem]">The world may not open correctly without {p.name}, and places it added can be lost. A backup is made first.</p>
           <Button onClick={() => setAsking(null)}>Keep it on</Button>
@@ -95,7 +113,7 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
         title={busy ? 'Wait until the server is fully on or off' : 'Drop datapacks as .zip here'} accept=".zip" many disabled={working}
         help="Players do not need to install these. Ones that change the land are best added before the first Play." onFiles={(f) => !working && add.mutate(f)}
       />
-      <Problem>{packs.error?.message ?? flip.error?.message ?? order.error?.message ?? bring.error?.message ?? loose.error?.message}</Problem>
+      <Problem>{packs.error?.message ?? flip.error?.message ?? remove.error?.message ?? order.error?.message ?? bring.error?.message ?? loose.error?.message}</Problem>
       <p aria-live="polite" className="whitespace-pre-line text-soft empty:hidden">{note}</p>
       {!!loose.data?.length && (
         <section aria-label="Datapacks outside the world" className="flex flex-col gap-3 bg-side p-4">
@@ -116,6 +134,7 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
           <SearchBox label="Search these datapacks" value={search} onChange={setSearch} />
           <p aria-live="polite" className="pt-3 pb-2 text-dim">{search.trim() && `${shown.length} found. `}{active.length} on, {list.length - active.length} off</p>
           {active.length > 1 && !search.trim() && <p className="pb-2 text-dim">When two packs change the same thing, the one higher up wins.</p>}
+          {on && <p className="pb-2 text-dim">Stop the server to delete a datapack.</p>}
           <ul>{shown.map(row)}</ul>
         </section>
       )}

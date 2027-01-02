@@ -226,6 +226,10 @@ export async function buildApp(options: AppOptions) {
     await manager.useWorld(req.params.id, req.body.upload)
     return { ok: true }
   })
+  app.post<ById & { Body: { seed: string; datapacks: boolean } }>('/api/servers/:id/new-world', { schema: body({ seed: text(0, 100), datapacks: { type: 'boolean' } }) }, async (req) => {
+    await manager.newWorld(req.params.id, req.body.seed, req.body.datapacks)
+    return { ok: true }
+  })
 
   /** Only a server with both kinds needs to say which folder */
   type In = { Querystring: { in?: string } }
@@ -298,6 +302,10 @@ export async function buildApp(options: AppOptions) {
   app.patch<ByFile & { Body: { on: boolean } }>('/api/servers/:id/datapacks/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
     manager.setDatapack(req.params.id, req.params.file, req.body.on),
   )
+  app.delete<ByFile>('/api/servers/:id/datapacks/:file', async (req) => {
+    await manager.removeDatapack(req.params.id, req.params.file)
+    return { ok: true }
+  })
   app.post<ById & { Body: { order: string[] } }>('/api/servers/:id/datapacks', { schema: body({ order: { type: 'array', maxItems: 1000, items: text(1, 200) } }) }, async (req) => {
     await manager.orderDatapacks(req.params.id, req.body.order)
     return { ok: true }

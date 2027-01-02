@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { createReadStream, existsSync } from 'node:fs'
-import { mkdir, rm, statfs, writeFile } from 'node:fs/promises'
+import { cp, mkdir, rm, statfs, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
@@ -391,8 +391,7 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     this.mustBeOff(entry)
     const b = this.backups.find(id, backup)
     await this.run(entry, 'Getting the backup ready', (s) => this.backups.restore(entry.row, b, what, s))
-    // What is there now is not what any earlier safety backup holds
-    this.db.set(`since:${id}`, new Date().toISOString())
+    await this.otherWorld(entry)
     entry.runner.say(`${what === 'all' ? 'The world, mods and settings were' : 'The world was'} put back from the backup "${b.name}". What was there before is kept under Backups.`)
   }
 
@@ -608,7 +607,45 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
       }
     })
     await this.uploads.forgetWorld(upload)
-    this.db.set(`since:${id}`, new Date().toISOString())
+    await this.otherWorld(entry)
+  }
+
+  /**
+   * Sets the world aside, so the next start makes a new one. The old one shows up under Backups.
+   * keep: the datapacks go along. They are copied, so the old world still has its own
+   */
+  async newWorld(id: string, seed: string, keep: boolean) {
+    const entry = this.entry(id)
+    const { row, runner } = entry
+    this.mustBeOff(entry)
+    await this.run(entry, 'Setting the old world aside', async () => {
+      // Changes that wait for the next start could otherwise bring back another seed or world name
+      for (const line of await this.configs.flush(row)) runner.say(line)
+      await this.packs.settle(row)
+      const level = await levelName(row.folder)
+      const incoming = path.join(row.folder, ASIDE, `.new-${randomUUID()}`)
+      try {
+        // Forge and NeoForge keep the settings of some mods inside the world
+        for (const part of ['serverconfig', ...(keep ? ['datapacks', 'datapacks-off'] : [])]) {
+          const from = path.join(row.folder, level, part)
+          if (existsSync(from)) await cp(from, path.join(incoming, level, part), { recursive: true, preserveTimestamps: true })
+        }
+        // Also when it is empty, or the new world would be the old one again
+        await setProperty(row.folder, 'level-seed', seed.trim())
+        await this.backups.swap(row, incoming, worldFolders(level), [[level, level]], 'world', 'Before the new world')
+      } finally {
+        await rm(incoming, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+      }
+    })
+    await this.otherWorld(entry)
+    runner.say('The old world is kept under Backups. A new one is made the next time the server starts.')
+  }
+
+  /** What was remembered about the land and the last safety backup belongs to the world that was here before */
+  private async otherWorld({ row, land }: Entry) {
+    this.db.set(`since:${row.id}`, new Date().toISOString())
+    await land.cancel()
+    await this.pictures.forget(row.id)
   }
 
   // Settings files
@@ -699,6 +736,15 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     this.packReady(entry, (await this.packs.find(entry.row, file)).world)
     if (!entry.runner.alive) await this.safety(entry, 'Before changing datapacks')
     return { text: await this.run(entry, 'Changing datapacks', () => this.packs.set(entry.row, file, on, entry.runner)) }
+  }
+
+  async removeDatapack(id: string, file: string) {
+    const entry = this.entry(id)
+    this.mustBeOff(entry)
+    await this.packs.find(entry.row, file)
+    await this.safety(entry, 'Before changing datapacks')
+    this.mustBeOff(entry)
+    await this.run(entry, 'Deleting the datapack', () => this.packs.remove(entry.row, file))
   }
 
   async orderDatapacks(id: string, order: string[]) {

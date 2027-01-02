@@ -5,7 +5,7 @@ import { api } from './api.ts'
 import { bytes, when } from './format.ts'
 import { Button, Problem } from './ui.tsx'
 
-const KINDS: Record<BackupInfo['kind'], string> = { user: 'Made by you', scheduled: 'Automatic', change: 'Made before a change', aside: 'Set aside by a restore' }
+const KINDS: Record<BackupInfo['kind'], string> = { user: 'Made by you', scheduled: 'Automatic', change: 'Made before a change', aside: 'Set aside' }
 const holds = (b: BackupInfo) => (b.what === 'all' ? 'world, mods and settings' : 'world')
 
 export function BackupsTab({ server }: { server: ServerInfo }) {

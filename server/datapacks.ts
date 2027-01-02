@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import { hasPlugins, type DatapackInfo, type LooseDatapack } from '../shared/types.ts'
-import { levelName, move } from './backups.ts'
+import { ASIDE, levelName, move } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
 import { messageOf, UserError } from './errors.ts'
 import type { Runner } from './runner.ts'
@@ -270,6 +270,22 @@ export class Datapacks {
     if (live && want) return this.reload(row, runner, file)
     if (live) await this.command(runner, `datapack disable "file/${file}"`)
     return live ? 'Turned off.' : runner.alive ? 'Saved. It is used after a restart.' : ''
+  }
+
+  /** Deletes the file. The backup made before the first change after playing may still hold it. Call it only while the server is off */
+  async remove(row: ServerRow, file: string): Promise<void> {
+    // One that was turned off while the server was on is still in the folder of the ones that are on
+    await this.settle(row)
+    const pack = await this.find(row, file)
+    const [on, off] = await this.dirs(row)
+    // Moved first, so a folder that is in use stays whole. What is left here by mistake is cleared when the panel starts
+    const gone = path.join(row.folder, ASIDE, `.new-${randomUUID()}`)
+    const full = path.join(pack.on ? on : off, file)
+    await move(full, gone)
+    await rm(gone, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
+    this.facts.delete(full)
+    const state = this.state(row.id)
+    this.keep(row.id, { ...state, order: state.order.filter((f) => f !== file) })
   }
 
   private async shift(from: string, to: string) {

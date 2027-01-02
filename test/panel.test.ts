@@ -1346,6 +1346,72 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await act(paper.id, 'stop')
     await p.client.waitFor(paper.id, 'stopped')
     assert.equal((await p.client.call('PATCH', `${url}/${encodeURIComponent('../x')}`, { on: false })).status, 404)
+
+    // Deleting: a folder, one that was turned off, and one whose file is still in the folder of the ones that are on
+    const del = (file: string) => p.client.call('DELETE', `${url}/${encodeURIComponent(file)}`)
+    assert.equal((await del('../x')).status, 404)
+    assert.equal((await del('../../server.properties')).status, 404)
+    await act(paper.id, 'start')
+    await p.client.waitFor(paper.id, 'running')
+    await new Promise((r) => setTimeout(r, 500))
+    assert.match((await del('Deep')).body.message, /Stop the server first/)
+    await p.client.call('PATCH', `${url}/B.zip`, { on: false })
+    await act(paper.id, 'stop')
+    await p.client.waitFor(paper.id, 'stopped')
+    assert.ok(existsSync(path.join(paper.folder, 'world', 'datapacks', 'B.zip')))
+    for (const file of ['Deep', 'A.zip', 'B.zip']) assert.equal((await del(file)).status, 200, file)
+    for (const file of ['Deep', 'A.zip', 'B.zip']) for (const dir of ['datapacks', 'datapacks-off']) assert.ok(!existsSync(path.join(paper.folder, 'world', dir, file)), `${dir}/${file}`)
+    assert.deepEqual(await names(), ['Ench', 'Half', 'Refused off'])
+    assert.ok(!readdirSync(path.join(paper.folder, '_aside')).some((f) => f.startsWith('.new-')))
+  })
+
+  test('a new world is made in the same server, and the old one can come back', async () => {
+    const s = await make({ name: 'Again', seed: '12345' })
+    await p.client.waitFor(s.id, 'stopped')
+    await act(s.id, 'start')
+    await p.client.waitFor(s.id, 'running')
+    const url = `/api/servers/${s.id}/new-world`
+    assert.equal((await p.client.call('POST', url, { seed: '', datapacks: true })).status, 409, 'not while it is on')
+    // A seed that waits for the next start, and land that is still being made
+    const props = `/api/servers/${s.id}/config?file=server.properties`
+    const { hash } = (await p.client.call('GET', props)).body as ConfigFile
+    assert.deepEqual((await p.client.call('PUT', props, { hash, changes: [{ id: JSON.stringify(['level-seed']), value: '999' }] })).body, { waits: true })
+    const job = async () => ((await p.client.call('GET', `/api/servers/${s.id}/land`)).body as Land).job
+    assert.equal((await p.client.call('POST', `/api/servers/${s.id}/land`, { what: 'start', area: { dim: 'minecraft:overworld', x: 0, z: 0, radius: 300, radiusZ: 300, shape: 'square', order: 'region', calm: false, off: false } })).status, 200)
+    await act(s.id, 'stop')
+    await p.client.waitFor(s.id, 'stopped')
+    const at = (...parts: string[]) => path.join(s.folder, ...parts)
+    for (const [file, text] of [['world/old.txt', 'old'], ['world_nether/old.txt', 'nether'], ['world/serverconfig/a.toml', 'x = 1'], ['world/datapacks/P/pack.mcmeta', '{}'], ['world/datapacks-off/Q/pack.mcmeta', '{}']] as const) {
+      mkdirSync(path.dirname(at(file)), { recursive: true })
+      writeFileSync(at(file), text)
+    }
+    mkdirSync(path.join(dataDir, 'land', s.id), { recursive: true })
+    const asides = async () => (await backups(s.id)).list.filter((b) => b.kind === 'aside')
+    const before = (await asides()).length
+    assert.ok(await job())
+
+    assert.equal((await p.client.call('POST', url, { seed: '', datapacks: true })).status, 200)
+    assert.match(read(at('server.properties')), /^level-seed=\r?$/m, 'the old seed would make the same world again')
+    assert.ok(!existsSync(at('world', 'old.txt')) && !existsSync(at('world', 'level.dat')) && !existsSync(at('world_nether')))
+    for (const f of ['serverconfig/a.toml', 'datapacks/P/pack.mcmeta', 'datapacks-off/Q/pack.mcmeta']) assert.ok(existsSync(at('world', f)), f)
+    assert.ok(!existsSync(path.join(dataDir, 'land', s.id)), 'pictures of the old land are gone')
+    assert.equal(await job(), null, 'Chunky must not go on where it was in the old world')
+    const [old] = await asides()
+    assert.deepEqual([(await asides()).length, old!.name], [before + 1, 'Before the new world'])
+    await act(s.id, 'start')
+    await p.client.waitFor(s.id, 'running')
+    await act(s.id, 'stop')
+    await p.client.waitFor(s.id, 'stopped')
+    assert.ok(existsSync(at('world', 'level.dat')))
+    assert.match(read(at('server.properties')), /^level-seed=\r?$/m, 'the seed that waited is not used after all')
+
+    assert.equal((await p.client.call('POST', url, { seed: ' 777 ', datapacks: false })).status, 200)
+    assert.match(read(at('server.properties')), /^level-seed=777\r?$/m)
+    assert.ok(existsSync(at('world', 'serverconfig', 'a.toml')) && !existsSync(at('world', 'datapacks')) && !existsSync(at('world', 'datapacks-off')))
+
+    assert.equal((await p.client.call('PUT', `/api/servers/${s.id}/backups/${old!.id}/restore`, { what: 'world' })).status, 200)
+    assert.deepEqual([read(at('world', 'old.txt')), read(at('world_nether', 'old.txt'))], ['old', 'nether'])
+    assert.ok(existsSync(at('world', 'datapacks', 'P', 'pack.mcmeta')), 'packs were copied, not taken')
   })
 
   test('the picture in the server list can be changed and removed', async () => {
