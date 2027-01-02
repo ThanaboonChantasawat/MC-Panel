@@ -6,7 +6,7 @@ import { DropBox } from './drop.tsx'
 import { bytes } from './format.ts'
 import { FindOnModrinth, Suggested } from './Modrinth.tsx'
 import { UnneededMods } from './Unneeded.tsx'
-import { matches, Problem, SearchBox } from './ui.tsx'
+import { Button, matches, Problem, SearchBox } from './ui.tsx'
 
 interface Upload {
   key: number
@@ -38,6 +38,15 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
     onSuccess: (r, m) => setNote(r.turnedOff.length ? `${m.name} is on. ${r.turnedOff.join(', ')} was turned off, because it is the same ${word}.` : ''),
     onSettled: refresh,
   })
+
+  const [asking, setAsking] = useState<string | null>(null)
+  const leaving = useQuery({ queryKey: ['leaving', server.id, both, asking], queryFn: () => api.modLeaving(server.id, both, asking!), enabled: asking !== null, gcTime: 0, staleTime: 0 })
+  const remove = useMutation({
+    mutationFn: (m: { file: string; name: string }) => api.removeMod(server.id, both, m.file),
+    onSuccess: (_, m) => setNote(`${m.name} was deleted.`),
+    onSettled: () => { setAsking(null); void refresh() },
+  })
+  const busy = flip.isPending || remove.isPending
 
   const add = (files: File[]) => {
     const jobs = files.map((file) => ({ file, up: { key: nextKey++, file: file.name, percent: 0, state: 'waiting', text: 'Waiting' } as Upload }))
@@ -85,7 +94,7 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
           ))}
         </ul>
       )}
-      <Problem>{flip.error?.message ?? mods.error?.message}</Problem>
+      <Problem>{flip.error?.message ?? remove.error?.message ?? mods.error?.message}</Problem>
       <p aria-live="polite" className="text-soft empty:hidden">{note}</p>
 
       {mods.data?.length === 0 && <p className="text-dim">No {word}s yet.</p>}
@@ -95,20 +104,36 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
           <p aria-live="polite" className="pt-3 pb-2 text-dim">{search.trim() && `${shown.length} found. `}{mods.data.filter((m) => m.on).length} on, {mods.data.filter((m) => !m.on).length} off</p>
           <ul>
             {shown.map((m) => (
-              <li key={m.file} className="flex items-center gap-4 border-b border-raised py-2.5">
+              <li key={m.file} className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-raised py-2.5">
                 <span className="min-w-0 flex-1 wrap-anywhere">
                   <span className={`font-medium ${m.on ? '' : 'text-dim'}`}>{m.name}</span>
                   <span className="block text-[15px] text-dim">{[m.version, bytes(m.size)].filter(Boolean).join(', ')}</span>
                   {m.madeFor && <span className="block text-[15px] text-bad-ink">Made for {m.madeFor}, so it will not load here</span>}
                   {m.clientOnly && <span className="block text-[15px] text-dim">Only for the players’ own game</span>}
                 </span>
+                <Button aria-label={`Delete ${m.name}`} disabled={!off || busy} onClick={() => { setNote(''); flip.reset(); remove.reset(); setAsking(asking === m.file ? null : m.file) }}>Delete</Button>
                 <button
-                  type="button" role="switch" aria-checked={m.on} aria-label={m.name} disabled={!off || flip.isPending}
-                  onClick={() => flip.mutate({ file: m.file, name: m.name, on: !m.on })}
+                  type="button" role="switch" aria-checked={m.on} aria-label={m.name} disabled={!off || busy}
+                  onClick={() => { remove.reset(); setAsking(null); flip.mutate({ file: m.file, name: m.name, on: !m.on }) }}
                   className={`min-h-11 w-18 shrink-0 font-semibold disabled:cursor-not-allowed disabled:opacity-60 ${m.on ? 'bg-good text-good-ink' : 'bg-raised'}`}
                 >
                   {m.on ? 'On' : 'Off'}
                 </button>
+                {asking === m.file && (
+                  <div role="group" aria-label={`Delete ${m.name}?`} className="flex basis-full flex-wrap items-center gap-3 bg-side p-4">
+                    <div className="flex-[1_1_16rem]">
+                      <p>Delete {m.name} from this server? To get it back, add the .jar again.</p>
+                      {leaving.isFetching && <p className="text-dim">Checking what needs it</p>}
+                      {!!leaving.data?.neededBy.length && <p className="text-bad-ink">{leaving.data.neededBy.join(', ')} cannot run without it, so the server may not start.</p>}
+                      {leaving.data?.blocks && <p className="text-bad-ink">It seems to add blocks. They disappear from the world the next time the server starts.</p>}
+                      {leaving.error && <p className="text-bad-ink">Could not check what needs it. {leaving.error.message}</p>}
+                    </div>
+                    <span className="flex flex-wrap gap-2">
+                      <Button disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
+                      <Button look="bad" disabled={!off || busy || leaving.isFetching} onClick={() => remove.mutate({ file: m.file, name: m.name })}>{remove.isPending ? 'Deleting' : 'Delete file'}</Button>
+                    </span>
+                  </div>
+                )}
               </li>
             ))}
           </ul>

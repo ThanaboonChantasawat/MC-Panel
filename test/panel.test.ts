@@ -152,6 +152,23 @@ describe('mods', { skip: !canRun && 'needs a JDK' }, () => {
     const jar = fakeJar({ 'a.txt': '' })
     for (const name of ['../a.jar', 'a/b.jar', 'a\\b.jar', 'C:a.jar', 'con.jar', '.jar', 'a.exe', 'a.jar\n', 'pack.zip']) await assert.rejects(put(name, jar), UserError, name)
     await assert.rejects(mods.set('../../server.properties', false), /no longer there/)
+    await assert.rejects(mods.remove('../../server.properties'), /no longer there/)
+  })
+
+  test('a mod is deleted, after saying what needs it', async () => {
+    const { mods, dir, put } = setUp()
+    await put('lib.jar', forgeMod('lib', 'Lib', '1'))
+    await put('big.jar', fakeJar({ 'META-INF/mods.toml': '[[mods]]\nmodId="big"\ndisplayName="Big"\n[[dependencies.big]]\nmodId="lib"\nmandatory=true\n', 'assets/big/blockstates/rock.json': '{}' }))
+    assert.deepEqual(await mods.leaving('lib.jar'), { neededBy: ['Big'], blocks: false })
+    assert.deepEqual(await mods.leaving('big.jar'), { neededBy: [], blocks: true })
+    running = true
+    await assert.rejects(mods.remove('big.jar'), /is on/)
+    running = false
+    await mods.remove('big.jar')
+    await mods.set('lib.jar', false)
+    await mods.remove('lib.jar.disabled')
+    assert.deepEqual(readdirSync(dir), [])
+    await assert.rejects(mods.remove('lib.jar'), /no longer there/)
   })
 
   test('a file copied in by hand for another loader is pointed out', async () => {

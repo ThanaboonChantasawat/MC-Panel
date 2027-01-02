@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Report, Suggestion, FoundMod, FriendMod, LooseDatapack, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Report, Suggestion, FoundMod, FriendMod, LooseDatapack, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, ModLeaving, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -63,6 +63,8 @@ export const api = {
   addMod: (id: string, plugins: boolean, file: File, onPercent: (percent: number) => void) =>
     sendFile<ModAdded>(`/api/servers/${id}/mods/${encodeURIComponent(file.name)}${plugins ? '?in=plugins' : ''}`, file, onPercent),
   setMod: (id: string, plugins: boolean, file: string, on: boolean) => call<{ turnedOff: string[] }>('PATCH', `/api/servers/${id}/mods/${encodeURIComponent(file)}${plugins ? '?in=plugins' : ''}`, { on }),
+  modLeaving: (id: string, plugins: boolean, file: string) => call<ModLeaving>('GET', `/api/servers/${id}/mods/${encodeURIComponent(file)}/leaving${plugins ? '?in=plugins' : ''}`),
+  removeMod: (id: string, plugins: boolean, file: string) => call('DELETE', `/api/servers/${id}/mods/${encodeURIComponent(file)}${plugins ? '?in=plugins' : ''}`),
   starter: (type: string, version: string, build = '') => call<StarterMod[]>('GET', `/api/starter/${type}/${version}?build=${build}`),
   findMods: (id: string, what: 'mod' | 'plugin' | 'datapack', q: string, offset: number) => call<{ hits: FoundMod[]; total: number }>('GET', `/api/servers/${id}/modrinth?what=${what}&offset=${offset}&q=${encodeURIComponent(q)}`),
   installFound: (id: string, what: 'mod' | 'plugin' | 'datapack', project: string) => call<{ text: string }>('POST', `/api/servers/${id}/modrinth`, { what, project }),

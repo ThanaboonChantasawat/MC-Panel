@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import { MAX_MOD_BYTES, type ModAdded, type ModInfo, type Loader } from '../shared/types.ts'
+import { MAX_MOD_BYTES, type ModAdded, type ModInfo, type ModLeaving, type Loader } from '../shared/types.ts'
 import { UserError } from './errors.ts'
 import { compareVersions } from './sources.ts'
 import { saveUpload } from './uploads.ts'
@@ -307,5 +307,30 @@ export class Mods {
     const turnedOff = await this.turnOffTwins(file, facts.ids)
     await this.move(file, jarName(file))
     return { turnedOff }
+  }
+
+  /** What to say before a mod is deleted */
+  async leaving(file: string): Promise<ModLeaving> {
+    const all = await this.links()
+    const mod = all.find((m) => m.file === file)
+    if (!mod) return { neededBy: [], blocks: false }
+    const stays = all.filter((m) => m !== mod)
+    const have = new Set(stays.flatMap((m) => m.gives))
+    const lost = mod.gives.filter((id) => !have.has(id))
+    return { neededBy: stays.filter((m) => m.needs.some((id) => lost.includes(id))).map((m) => m.name), blocks: mod.blocks }
+  }
+
+  /** Deletes the file. The backup made before the first change after playing may still hold it */
+  async remove(file: string) {
+    this.guard()
+    if (!(await this.files()).includes(file)) throw new UserError('That file is no longer there. Reload the page.', 404)
+    await this.before()
+    this.guard()
+    try {
+      await rm(path.join(this.dir, file))
+    } catch {
+      throw new UserError(`${jarName(file)} is in use by another program. Close it and try again.`, 409)
+    }
+    this.cache.delete(jarName(file))
   }
 }

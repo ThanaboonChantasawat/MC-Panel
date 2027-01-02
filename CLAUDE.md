@@ -76,7 +76,7 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [x] The Server Pack may also be a .rar. It is packed again as a .zip in a worker (`server/rar.ts`), so nothing else has to know about .rar
 - [x] Find mods the server does not need, from what the files and Modrinth say, and turn them off together (`unneededMods` in `server/addons.ts`).
   Ticked only when sure. Never one that a mod that stays needs, and not ticked when it adds blocks
-- [x] Drag .jar files onto the page to install mods/plugins; enable/disable each one (`server/mods.ts`)
+- [x] Drag .jar files onto the page to install mods/plugins; enable/disable or delete each one (`server/mods.ts`)
 - [x] Datapacks: drag a .zip, turn on/off, change the order (`server/datapacks.ts`). They have their own tab instead of being beside mods.
   A Server Pack may keep them outside the world: those are put in the world while installing, or from a button for older servers
 - [x] Forge (the panel runs the installer)

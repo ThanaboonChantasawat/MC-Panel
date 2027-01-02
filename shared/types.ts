@@ -523,6 +523,14 @@ export interface ModInfo {
   madeFor: string | null
 }
 
+/** What deleting a mod would do */
+export interface ModLeaving {
+  /** Names of mods that are on and cannot run without it */
+  neededBy: string[]
+  /** It seems to add blocks, which would vanish from the world */
+  blocks: boolean
+}
+
 export interface ModAdded {
   name: string
   /** Other versions of the same mod that were turned off to make room */

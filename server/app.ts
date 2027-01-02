@@ -244,6 +244,11 @@ export async function buildApp(options: AppOptions) {
   app.patch<ByFile & In & { Body: { on: boolean } }>('/api/servers/:id/mods/:file', { schema: body({ on: { type: 'boolean' } }) }, async (req) =>
     manager.mods(req.params.id, req.query.in === 'plugins').set(req.params.file, req.body.on),
   )
+  app.get<ByFile & In>('/api/servers/:id/mods/:file/leaving', async (req) => manager.mods(req.params.id, req.query.in === 'plugins').leaving(req.params.file))
+  app.delete<ByFile & In>('/api/servers/:id/mods/:file', async (req) => {
+    await manager.mods(req.params.id, req.query.in === 'plugins').remove(req.params.file)
+    return { ok: true }
+  })
 
   app.get<{ Params: { type: ServerType; version: string }; Querystring: { build?: string } }>('/api/starter/:type/:version', async (req) => {
     if (!SERVER_TYPES.includes(req.params.type)) throw new UserError('Unknown server type.', 404)
