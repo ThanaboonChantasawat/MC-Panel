@@ -398,8 +398,8 @@ export async function buildApp(options: AppOptions) {
 
   type ByConfig = ById & { Querystring: { file: string; text?: string } }
   const one = { type: 'object', properties: { file: text(1, 500), text: text(0, 1) }, required: ['file'] }
-  app.get<ById>('/api/servers/:id/configs', async (req) => manager.configs.list(manager.config(req.params.id).row))
-  app.get<ById & { Querystring: { q: string } }>('/api/servers/:id/configs/search', async (req) => manager.configs.search(manager.config(req.params.id).row, String(req.query.q ?? '').slice(0, 100)))
+  app.get<ById>('/api/servers/:id/configs', async (req) => manager.listConfigs(req.params.id))
+  app.get<ById & { Querystring: { q: string } }>('/api/servers/:id/configs/search', async (req) => manager.searchConfigs(req.params.id, String(req.query.q ?? '').slice(0, 100)))
   app.get<ByConfig>('/api/servers/:id/config', { schema: { querystring: one } }, async (req) => manager.configs.read(manager.config(req.params.id).row, req.query.file, req.query.text === '1'))
   app.put<ByConfig & { Body: { hash: string; text?: string; changes?: { id: string; value: string | number | boolean }[] } }>(
     '/api/servers/:id/config',

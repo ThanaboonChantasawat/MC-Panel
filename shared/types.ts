@@ -177,6 +177,8 @@ export interface ConfigEntry {
 }
 export type ConfigWhen = 'now' | 'maybe' | 'restart'
 export interface ConfigItem {
+  /** Name of the mod or plugin it belongs to, when the panel can tell */
+  mod: string | null
   file: string
   format: string
   /** Changes are waiting for the server to stop */
@@ -191,8 +193,15 @@ export interface ConfigFile extends ConfigItem {
   problem: string | null
   undo: boolean
 }
-export interface ConfigHit {
+/** A file with something that was searched for */
+export interface ConfigFound {
   file: string
+  mod: string | null
+  /** The file or its mod is called what was searched for, so its settings are not listed one by one */
+  named: boolean
+  hits: ConfigHit[]
+}
+export interface ConfigHit {
   id: string | null
   name: string
   section: string

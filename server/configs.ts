@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import type { ConfigFile, ConfigHit, ConfigItem, ServerType } from '../shared/types.ts'
+import type { ConfigFile, ConfigFound, ConfigHit, ConfigItem, ServerType } from '../shared/types.ts'
 import { levelName } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
 import { UserError } from './errors.ts'
@@ -37,6 +37,20 @@ export function live(id: string, value: unknown): string | null {
   return null
 }
 
+type Owners = { name: string; ids: string[] }[]
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+/** Which mod a file belongs to: the longest mod ID that the path begins with, such as xaerominimap for xaero/minimap/client.json */
+export function ownerOf(file: string, mods: Owners): string | null {
+  const inside = /^(?:config|defaultconfigs|plugins|kubejs\/config|.+?\/serverconfig)\/(.+)$/.exec(file)?.[1]
+  if (!inside) return null
+  const starts = new Set<string>()
+  let sum = ''
+  for (const part of inside.replace(/\.[a-z0-9]+$/i, '').split(/[^A-Za-z0-9]+/)) if (part) starts.add((sum += part.toLowerCase()))
+  let best: { name: string; size: number } | null = null
+  for (const m of mods) for (const id of m.ids.map(squash)) if (id && starts.has(id) && id.length > (best?.size ?? 0)) best = { name: m.name, size: id.length }
+  return best?.name ?? null
+}
+
 /** Finds, reads and changes the settings files of servers */
 export class Configs {
   private db: Db
@@ -58,7 +72,7 @@ export class Configs {
     return path.join(this.dir, id, `${hashOf(file)}.txt`)
   }
 
-  async list(row: ServerRow): Promise<(ConfigItem & { format: Format })[]> {
+  async list(row: ServerRow, mods: Owners = []): Promise<(ConfigItem & { format: Format })[]> {
     const names: string[] = TOP.filter((t) => existsSync(path.join(row.folder, t)))
     const walk = async (rel: string, depth: number) => {
       for (const e of await readdir(path.join(row.folder, rel), { withFileTypes: true }).catch(() => [])) {
@@ -74,7 +88,7 @@ export class Configs {
     const items = await Promise.all(
       names.map(async (file): Promise<(ConfigItem & { format: Format }) | null> => {
         const s = await stat(path.join(row.folder, file)).catch(() => null)
-        return s && s.size <= MAX_BYTES ? { file, format: formatOf(file), held: file in held, when: when(row.type, row.version, file) } : null
+        return s && s.size <= MAX_BYTES ? { file, mod: ownerOf(file, mods), format: formatOf(file), held: file in held, when: when(row.type, row.version, file) } : null
       }),
     )
     return items.filter((i) => i !== null)
@@ -119,7 +133,7 @@ export class Configs {
     } catch (e) {
       problem = `This file could not be shown as a form. ${(e as Error).message}`
     }
-    return { file, format, text: asText || !entries ? text : '', hash: hashOf(disk), entries, problem, held: !!held, when: when(row.type, row.version, file), undo: existsSync(this.previous(row.id, file)) }
+    return { file, mod: null, format, text: asText || !entries ? text : '', hash: hashOf(disk), entries, problem, held: !!held, when: when(row.type, row.version, file), undo: existsSync(this.previous(row.id, file)) }
   }
 
   /**
@@ -200,29 +214,45 @@ export class Configs {
     return said
   }
 
-  /** Looks through every file. Secrets are never shown */
-  async search(row: ServerRow, words: string): Promise<ConfigHit[]> {
+  /**
+   * Looks through every file, by mod. Files that are called what was searched for come first. Words may be split between
+   * the mod and the setting, as in "waystones cooldown". Secrets are never shown
+   */
+  async search(row: ServerRow, words: string, mods: Owners = []): Promise<ConfigFound[]> {
     const want = words.toLowerCase().split(/\s+/).filter(Boolean)
     if (!want.length) return []
-    const fits = (s: string) => want.every((w) => s.includes(w))
-    const hits: ConfigHit[] = []
-    for (const { file, format } of await this.list(row)) {
-      if (hits.length >= 200) break
+    const files = (await this.list(row, mods)).map((f) => {
+      const title = `${f.file.replace(/^(config|defaultconfigs)\//, '')} ${f.mod ?? ''}`.toLowerCase()
+      return { ...f, rest: want.filter((w) => !title.includes(w)) }
+    })
+    files.sort((a, b) => a.rest.length - b.rest.length)
+    const found: ConfigFound[] = []
+    let left = 200
+    for (const { file, mod, format, rest } of files) {
+      if (!rest.length) {
+        found.push({ file, mod, named: true, hits: [] })
+        continue
+      }
+      if (left <= 0) break
+      const fits = (s: string) => rest.every((w) => s.includes(w))
       const text = await this.text(path.join(row.folder, file)).catch(() => '')
-      if (!want.every((w) => `${file}\n${text}`.toLowerCase().includes(w)) && format !== 'properties') continue
+      if (!fits(text.toLowerCase()) && format !== 'properties') continue
       let entries
       try {
         entries = format === 'text' ? null : scan(format, text)
       } catch {
         entries = null
       }
+      const hits: ConfigHit[] = []
       if (entries) {
-        for (const e of entries) if (fits(`${e.key} ${e.key.replace(/([a-z])([A-Z])|[-_]/g, '$1 $2')} ${e.label ?? ''} ${e.section} ${e.help ?? ''} ${e.secret ? '' : e.value}`.toLowerCase())) hits.push({ file, id: e.id, name: e.label ?? e.key, section: e.section, value: e.secret ? 'hidden' : String(e.value).slice(0, 100) })
+        for (const e of entries) if (fits(`${e.key} ${e.key.replace(/([a-z])([A-Z])|[-_]/g, '$1 $2')} ${e.label ?? ''} ${e.section} ${e.help ?? ''} ${e.secret ? '' : e.value}`.toLowerCase())) hits.push({ id: e.id, name: e.label ?? e.key, section: e.section, value: e.secret ? 'hidden' : String(e.value).slice(0, 100) })
       } else {
         const line = text.split('\n').find((l) => fits(l.toLowerCase()) && !/pass|secret|token/i.test(l))
-        if (line) hits.push({ file, id: null, name: line.trim().slice(0, 120), section: '', value: '' })
+        if (line) hits.push({ id: null, name: line.trim().slice(0, 120), section: '', value: '' })
       }
+      if (hits.length) found.push({ file, mod, named: false, hits: hits.slice(0, left) })
+      left -= hits.length
     }
-    return hits.slice(0, 200)
+    return found
   }
 }

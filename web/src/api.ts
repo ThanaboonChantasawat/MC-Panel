@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Report, Suggestion, FoundMod, FriendMod, LooseDatapack, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, ModLeaving, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigFound, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Report, Suggestion, FoundMod, FriendMod, LooseDatapack, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, ModLeaving, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -106,7 +106,7 @@ export const api = {
   setDatapack: (id: string, file: string, on: boolean) => call<{ text: string }>('PATCH', `/api/servers/${id}/datapacks/${encodeURIComponent(file)}`, { on }),
   orderDatapacks: (id: string, order: string[]) => call('POST', `/api/servers/${id}/datapacks`, { order }),
   configs: (id: string) => call<ConfigItem[]>('GET', `/api/servers/${id}/configs`),
-  searchConfigs: (id: string, q: string) => call<ConfigHit[]>('GET', `/api/servers/${id}/configs/search?q=${encodeURIComponent(q)}`),
+  searchConfigs: (id: string, q: string) => call<ConfigFound[]>('GET', `/api/servers/${id}/configs/search?q=${encodeURIComponent(q)}`),
   config: (id: string, file: string, text: boolean) => call<ConfigFile>('GET', `/api/servers/${id}/config?file=${encodeURIComponent(file)}${text ? '&text=1' : ''}`),
   saveConfig: (id: string, file: string, b: { hash: string; text?: string; changes?: { id: string; value: string | number | boolean }[] }) =>
     call<{ waits: boolean }>('PUT', `/api/servers/${id}/config?file=${encodeURIComponent(file)}`, b),

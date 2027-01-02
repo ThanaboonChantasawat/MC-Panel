@@ -613,6 +613,21 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   // Settings files
 
+  /** Names and IDs of the mods and plugins, to tell whose settings a file holds */
+  private async owners(row: ServerRow) {
+    if (row.type === 'vanilla') return []
+    const places = [this.mods(row.id), ...(row.type === 'arclight' ? [this.mods(row.id, true)] : [])]
+    return (await Promise.all(places.map((m) => m.known().catch(() => [])))).flat()
+  }
+  async listConfigs(id: string) {
+    const { row } = this.config(id)
+    return this.configs.list(row, await this.owners(row))
+  }
+  async searchConfigs(id: string, words: string) {
+    const { row } = this.config(id)
+    return this.configs.search(row, words, await this.owners(row))
+  }
+
   /** Settings can be read and changed at any time, but not while a restore moves the files */
   config(id: string): { row: ServerRow; on: boolean } {
     const entry = this.entry(id)

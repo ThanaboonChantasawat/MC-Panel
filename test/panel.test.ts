@@ -6,7 +6,8 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, LooseDatapack, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, Unneeded, PlayerDetails, PlayerPoint, Players, Report, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigFound, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, LooseDatapack, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, Unneeded, PlayerDetails, PlayerPoint, Players, Report, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
+import { ownerOf } from '../server/configs.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -210,6 +211,17 @@ describe('mods', { skip: !canRun && 'needs a JDK' }, () => {
     c.say('java.lang.RuntimeException: Attempted to load class a/Screen for invalid dist DEDICATED_SERVER', 'out')
     assert.match((c as any).explain(), /own game, not on a server: oculus/)
   })
+})
+
+test('a settings file is matched to its mod by the longest ID', () => {
+  const mods = [{ name: 'Waystones', ids: ['waystones'] }, { name: "Xaero's Minimap", ids: ['xaerominimap'] }, { name: 'Create', ids: ['create'] }, { name: 'Create Deco', ids: ['create_deco'] }]
+  const of = (f: string) => ownerOf(f, mods)
+  assert.equal(of('config/waystones-common.toml'), 'Waystones')
+  assert.equal(of('config/xaero/minimap/client.json'), "Xaero's Minimap")
+  assert.equal(of('config/create-deco.toml'), 'Create Deco')
+  assert.equal(of('world/serverconfig/create-server.toml'), 'Create')
+  assert.equal(of('config/creategoggles.toml'), null)
+  assert.equal(of('server.properties'), null)
 })
 
 test('crash logs name the mod and what is missing', () => {
@@ -1077,7 +1089,15 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     writeFileSync(path.join(paper.folder, 'config', 'deep', 'a.json'), '{"chunkSpeed": 3, "apiToken": "s3cret"}')
     const files = ((await p.client.call('GET', `/api/servers/${paper.id}/configs`)).body as ConfigItem[]).map((f) => f.file)
     assert.ok(files.includes('config/deep/a.json') && files.includes('server.properties') && !files.some((f) => /eula|ops\.json/.test(f)))
-    assert.deepEqual((await p.client.call('GET', `/api/servers/${paper.id}/configs/search?q=chunk%20speed`)).body.map((h: ConfigHit) => [h.file, h.value]), [['config/deep/a.json', '3']])
+    const find = async (q: string) => ((await p.client.call('GET', `/api/servers/${paper.id}/configs/search?q=${encodeURIComponent(q)}`)).body as ConfigFound[]).map((f) => [f.file, f.mod, f.named, f.hits.map((h) => h.value)])
+    assert.deepEqual(await find('chunk speed'), [['config/deep/a.json', null, false, ['3']]])
+    // The file of the plugin that was meant comes before one that only mentions it
+    mkdirSync(path.join(paper.folder, 'plugins', 'homes'), { recursive: true })
+    writeFileSync(path.join(paper.folder, 'plugins', 'homes.jar'), fakeJar({ 'plugin.yml': 'name: Homes\n' }))
+    writeFileSync(path.join(paper.folder, 'plugins', 'homes', 'config.yml'), 'cooldown: 7\nhint: homes are safe\n')
+    writeFileSync(path.join(paper.folder, 'config', 'deep', 'b.json'), '{"note": "homes", "cooldown": 1}')
+    assert.deepEqual(await find('homes'), [['plugins/homes/config.yml', 'Homes', true, []], ['config/deep/b.json', null, false, ['homes']]])
+    assert.deepEqual(await find('homes cooldown'), [['plugins/homes/config.yml', 'Homes', false, ['7']]])
     assert.ok(!JSON.stringify([(await p.client.call('GET', `/api/servers/${paper.id}/configs/search?q=token`)).body, await get('config/deep/a.json')]).includes('s3cret'))
     for (const f of ['../x.txt', 'eula.txt', 'C:/Windows/win.ini', 'config/deep/../../eula.txt']) assert.equal((await p.client.call('GET', url(f))).status, 404, f)
 
