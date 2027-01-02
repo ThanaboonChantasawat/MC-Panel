@@ -211,6 +211,15 @@ export interface DatapackInfo {
   waits: boolean
 }
 
+/** A datapack in the server folder but outside the world, where the game does not look */
+export interface LooseDatapack {
+  file: string
+  /** The folder it is in, from the server folder */
+  from: string
+  /** Why it cannot be used. null when it can */
+  problem: string | null
+}
+
 export interface FoundMod {
   id: string
   slug: string

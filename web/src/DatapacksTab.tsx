@@ -10,6 +10,7 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
   const client = useQueryClient()
   const key = ['datapacks', server.id, server.status]
   const packs = useQuery({ queryKey: key, queryFn: () => api.datapacks(server.id) })
+  const loose = useQuery({ queryKey: [...key, 'loose'], queryFn: () => api.looseDatapacks(server.id) })
   const [note, setNote] = useState('')
   const [asking, setAsking] = useState<string | null>(null)
   const on = server.status !== 'stopped'
@@ -38,6 +39,12 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
     onSettled: () => { setAsking(null); void refresh() },
   })
   const order = useMutation({ mutationFn: (files: string[]) => api.orderDatapacks(server.id, files), onSettled: refresh })
+  const bring = useMutation({
+    mutationFn: () => api.addLooseDatapacks(server.id),
+    onSuccess: (r) => setNote(`Added ${r.added.join(', ')}. Used the next time the server starts.`),
+    onSettled: refresh,
+  })
+  const usable = (loose.data ?? []).filter((l) => !l.problem)
   const list = packs.data ?? []
   const active = list.filter((p) => p.on)
   const shift = (i: number, by: number) => {
@@ -45,7 +52,7 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
     ;[files[i], files[i + by]] = [files[i + by]!, files[i]!]
     order.mutate([...files, ...list.filter((p) => !p.on).map((p) => p.file)])
   }
-  const working = busy || flip.isPending || order.isPending || add.isPending
+  const working = busy || flip.isPending || order.isPending || add.isPending || bring.isPending
 
   const row = (p: DatapackInfo, i: number) => (
     <li key={p.file} className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-raised py-3">
@@ -86,8 +93,21 @@ export function DatapacksTab({ server }: { server: ServerInfo }) {
         title={busy ? 'Wait until the server is fully on or off' : 'Drop datapacks as .zip here'} accept=".zip" many disabled={working}
         help="Players do not need to install these. Ones that change the land are best added before the first Play." onFiles={(f) => !working && add.mutate(f)}
       />
-      <Problem>{packs.error?.message ?? flip.error?.message ?? order.error?.message}</Problem>
+      <Problem>{packs.error?.message ?? flip.error?.message ?? order.error?.message ?? bring.error?.message ?? loose.error?.message}</Problem>
       <p aria-live="polite" className="whitespace-pre-line text-soft empty:hidden">{note}</p>
+      {!!loose.data?.length && (
+        <section aria-label="Datapacks outside the world" className="flex flex-col gap-3 bg-side p-4">
+          <h2 className="font-semibold">Datapacks outside the world</h2>
+          <p className="text-soft">These came with the server files, but the game only looks inside the world folder.</p>
+          <ul>{loose.data.map((l) => <li key={`${l.from}/${l.file}`} className="wrap-anywhere py-1">{l.file}<span className="block text-[15px] text-dim">{l.problem ?? `In ${l.from}`}</span></li>)}</ul>
+          {usable.length > 0 && (
+            <div className="flex flex-wrap items-center gap-4">
+              <Button look="play" disabled={working || on} onClick={() => bring.mutate()}>{bring.isPending ? (server.job?.text ?? 'Working') : `Add ${usable.length === 1 ? 'it' : `all ${usable.length}`} to the world`}</Button>
+              {on && <p className="text-dim">Stop the server first.</p>}
+            </div>
+          )}
+        </section>
+      )}
       {packs.data && list.length === 0 && <p className="text-dim">No datapacks yet.</p>}
       {list.length > 0 && (
         <section aria-label="Datapacks">

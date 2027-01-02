@@ -1,4 +1,4 @@
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, DatapackInfo, Health, Check, AlertInfo, Crash, PastCrash, StartupInfo, Land, LandJob, PlayerDetails, PlayerPoint, Players, Suggestion, FoundMod, FriendMod, LooseDatapack, StarterMod, FolderList, FoundServer, Machine, ModAdded, ModInfo, NewServer, PackUpload, ServerInfo, SpaceInfo, Template, ToolsInfo, Trial, ModUpdate, ServerType, Session, TrashInfo, Unneeded, WorldUpload } from '../../shared/types.ts'
 
 export class ApiError extends Error {
   status: number
@@ -93,6 +93,8 @@ export const api = {
   playerPoints: (id: string, uuid: string) => call<PlayerPoint[]>('GET', `/api/servers/${id}/players/${uuid}/points`),
   giveBack: (id: string, uuid: string, backup: string) => call('POST', `/api/servers/${id}/players/${uuid}/points`, { backup }),
   datapacks: (id: string) => call<DatapackInfo[]>('GET', `/api/servers/${id}/datapacks`),
+  looseDatapacks: (id: string) => call<LooseDatapack[]>('GET', `/api/servers/${id}/loose-datapacks`),
+  addLooseDatapacks: (id: string) => call<{ added: string[] }>('POST', `/api/servers/${id}/loose-datapacks`),
   addDatapack: (id: string, file: File, onPercent: (percent: number) => void) => sendFile<{ text: string }>(`/api/servers/${id}/datapacks/${encodeURIComponent(file.name)}`, file, onPercent),
   setDatapack: (id: string, file: string, on: boolean) => call<{ text: string }>('PATCH', `/api/servers/${id}/datapacks/${encodeURIComponent(file)}`, { on }),
   orderDatapacks: (id: string, order: string[]) => call('POST', `/api/servers/${id}/datapacks`, { order }),

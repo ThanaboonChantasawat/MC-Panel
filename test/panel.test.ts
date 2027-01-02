@@ -6,7 +6,7 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, describe, test } from 'node:test'
-import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, Unneeded, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
+import type { Backups, ConfigFile, ConfigHit, ConfigItem, CopyInfo, Crash, DatapackInfo, FriendMod, Land, LogLine, LooseDatapack, ModInfo, ModUpdate, PackUpload, SpaceInfo, Template, ToolsInfo, Trial, Unneeded, PlayerDetails, PlayerPoint, Players, ServerInfo, StarterMod, Suggestion, TrashInfo, WorldUpload } from '../shared/types.ts'
 import { buildApp } from '../server/app.ts'
 import { Db, type ServerRow } from '../server/db.ts'
 import { inspectPack, packTarget } from '../server/packs.ts'
@@ -535,6 +535,36 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     await p.client.waitFor(s.id, 'running')
     await act(s.id, 'stop')
     await p.client.waitFor(s.id, 'stopped')
+  })
+
+  test('datapacks that a Server Pack keeps outside the world are put in the world', async () => {
+    const pack = (root = '', kind = 'data/a/function/x.mcfunction') => fakeJar({ [`${root}pack.mcmeta`]: JSON.stringify({ pack: { pack_format: 48, description: 'Hi' } }), [root + kind]: 'say hi' })
+    const body = fakeJar({
+      'Pack/mods/a.jar': 'a', 'Pack/server.properties': 'level-name=Home\n', 'Pack/variables.txt': 'MINECRAFT_VERSION=1.21.1\nMODLOADER=NeoForge\nMODLOADER_VERSION=21.1.95\n',
+      'Pack/datapacks/A.zip': pack(), 'Pack/datapacks/Deep.zip': pack('Deep-1/'), 'Pack/datapacks/more/Open/pack.mcmeta': '{"pack":{"pack_format":48,"description":"Open"}}', 'Pack/datapacks/more/Open/data/a/function/y.mcfunction': 'say y',
+      'Pack/datapacks/Look.zip': pack('', 'assets/a/b.png'), 'Pack/world/datapacks/Other.zip': pack(), 'Pack/config/openloader/data/Mine.zip': pack(), 'datapacks/Beside.zip': pack(),
+    })
+    const res = await fetch(`${p.client.base}/api/uploads/Data.zip`, { method: 'PUT', body: new Uint8Array(body), headers: { 'Content-Type': 'application/octet-stream', cookie: p.client.cookie } })
+    const up = (await res.json()) as PackUpload
+    const s = await make({ name: up.name, type: up.type, version: up.version, build: up.build, upload: up.id })
+    assert.equal((await p.client.waitFor(s.id, 'stopped')).problem, null)
+    const names = async () => ((await p.client.call('GET', `/api/servers/${s.id}/datapacks`)).body as DatapackInfo[]).map((x) => x.file).sort()
+    const loose = async () => (await p.client.call('GET', `/api/servers/${s.id}/loose-datapacks`)).body as LooseDatapack[]
+    assert.deepEqual(await names(), ['A.zip', 'Beside.zip', 'Deep', 'Open', 'Other.zip'])
+    assert.ok(existsSync(path.join(s.folder, 'Home', 'datapacks', 'Deep', 'pack.mcmeta')))
+    assert.ok(existsSync(path.join(s.folder, 'config', 'openloader', 'data', 'Mine.zip')), 'a mod loads this one itself')
+    assert.deepEqual((await loose()).map((l) => [l.file, l.from, /resource pack/.test(l.problem ?? '')]), [['Look.zip', 'datapacks', true]])
+
+    // A server that was made before the panel knew this
+    writeFileSync(path.join(s.folder, 'datapacks', 'Late.zip'), pack())
+    mkdirSync(path.join(s.folder, 'old', 'datapacks'), { recursive: true })
+    writeFileSync(path.join(s.folder, 'old', 'level.dat'), '')
+    writeFileSync(path.join(s.folder, 'old', 'datapacks', 'Theirs.zip'), pack())
+    assert.deepEqual((await loose()).map((l) => l.file), ['Late.zip', 'Look.zip'], 'another world keeps its own')
+    const r = await p.client.call('POST', `/api/servers/${s.id}/loose-datapacks`)
+    assert.deepEqual([r.status, r.body.added], [200, ['Late.zip']])
+    assert.ok((await names()).includes('Late.zip'))
+    assert.deepEqual((await loose()).map((l) => l.file), ['Look.zip'])
   })
 
   test('a .rar Server Pack works too, also when it is named .zip', async () => {

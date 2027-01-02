@@ -76,7 +76,8 @@ Work one phase at a time. At the end of a phase, stop and let the owner try it b
 - [x] Find mods the server does not need, from what the files and Modrinth say, and turn them off together (`unneededMods` in `server/addons.ts`).
   Ticked only when sure. Never one that a mod that stays needs, and not ticked when it adds blocks
 - [x] Drag .jar files onto the page to install mods/plugins; enable/disable each one (`server/mods.ts`)
-- [x] Datapacks: drag a .zip, turn on/off, change the order (`server/datapacks.ts`). They have their own tab instead of being beside mods
+- [x] Datapacks: drag a .zip, turn on/off, change the order (`server/datapacks.ts`). They have their own tab instead of being beside mods.
+  A Server Pack may keep them outside the world: those are put in the world while installing, or from a button for older servers
 - [x] Forge (the panel runs the installer)
 - [x] NeoForge, the same way as Forge (`server/installer.ts`)
 - [x] World backups: manual, scheduled, keep the latest N

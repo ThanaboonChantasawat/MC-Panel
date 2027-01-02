@@ -3,10 +3,10 @@ import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
-import { hasPlugins, type DatapackInfo } from '../shared/types.ts'
+import { hasPlugins, type DatapackInfo, type LooseDatapack } from '../shared/types.ts'
 import { levelName, move } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
-import { UserError } from './errors.ts'
+import { messageOf, UserError } from './errors.ts'
 import type { Runner } from './runner.ts'
 import { saveUpload } from './uploads.ts'
 import { filesUnder, listZip, readZipTexts, unzip } from './zip.ts'
@@ -14,6 +14,10 @@ import { filesUnder, listZip, readZipTexts, unzip } from './zip.ts'
 const MAX_BYTES = 512 * 1024 ** 2
 /** Folders that a reload really reads again. Everything else, such as enchantments, is only read when the server starts */
 const LIVE = /^(functions?|recipes?|advancements?|loot_tables?|predicates?|item_modifiers?|structures?|tags)$/
+const NAME = /^[^."\\/:*?<>|\x00-\x1f][^"\\/:*?<>|\x00-\x1f]{0,123}$/
+const LOOSE = /^data[-_ ]?packs?$/i
+/** Mods read packs from folders of their own in here, so those are left alone */
+const NOT_LOOSE = /^(\.|_|(config|defaultconfigs|kubejs|mods|plugins|libraries|versions|logs)$)/i
 /** Paper keeps an empty pack of its own here */
 const OWN = 'bukkit'
 
@@ -152,6 +156,63 @@ export class Datapacks {
     const pack = (await this.list(row)).find((p) => p.file === file)
     if (!pack) throw new UserError('That datapack is no longer there. Reload the page.', 404)
     return pack
+  }
+
+  /** Packs that came with the server files but are not in the world. Modpack makers often leave them in a folder beside mods */
+  async loose(row: ServerRow): Promise<LooseDatapack[]> {
+    return (await this.findLoose(row)).map(({ file, from, problem }) => ({ file, from, problem }))
+  }
+
+  private async findLoose(row: ServerRow): Promise<(LooseDatapack & { full: string; root: string })[]> {
+    const level = (await levelName(row.folder)).toLowerCase()
+    const inside = async (rel: string) => (await readdir(path.join(row.folder, rel), { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() || e.isFile())
+    const places: string[] = []
+    for (const e of await inside('')) {
+      if (!e.isDirectory() || NOT_LOOSE.test(e.name) || e.name.toLowerCase() === level) continue
+      if (LOOSE.test(e.name)) places.push(e.name)
+      // Another world keeps its own packs
+      else if (!existsSync(path.join(row.folder, e.name, 'level.dat'))) for (const d of await inside(e.name)) if (d.isDirectory() && LOOSE.test(d.name) && `${e.name}/${d.name}`.toLowerCase() !== level) places.push(`${e.name}/${d.name}`)
+    }
+    const have = new Set((await this.list(row)).map((p) => p.name.toLowerCase()))
+    const found: (LooseDatapack & { full: string; root: string })[] = []
+    const walk = async (from: string, depth: number) => {
+      for (const e of await inside(from)) {
+        const full = path.join(row.folder, from, e.name)
+        const open = e.isDirectory() && existsSync(path.join(full, 'pack.mcmeta'))
+        if (e.isDirectory() && !open) {
+          if (depth < 2) await walk(`${from}/${e.name}`, depth + 1)
+          continue
+        }
+        const name = e.name.replace(/\.zip$/i, '').toLowerCase()
+        if ((!open && !/\.zip$/i.test(e.name)) || have.has(name)) continue
+        have.add(name)
+        const look = open ? { root: '', problem: null } : await lookInZip(full).then((l) => ({ root: l.root, problem: null }), (x) => ({ root: '', problem: messageOf(x) }))
+        found.push({ file: e.name, from, full, ...look, ...(!NAME.test(e.name) && { problem: 'Its name has signs that cannot be used. Rename it.' }) })
+      }
+    }
+    for (const p of places) await walk(p, 0)
+    return found
+  }
+
+  /** Puts those packs in the world. Call it only while the server is off */
+  async addLoose(row: ServerRow): Promise<string[]> {
+    const [on] = await this.dirs(row)
+    const added: string[] = []
+    for (const l of await this.findLoose(row)) {
+      if (l.problem) continue
+      const file = l.root ? l.file.replace(/\.zip$/i, '') : l.file
+      // Packed one folder too deep, so the game would not see it
+      if (l.root) await unzip(l.full, path.join(on, file), { rename: (n) => (n.startsWith(l.root) ? n.slice(l.root.length) || null : null) })
+      else await move(l.full, path.join(on, file))
+      added.push(file)
+    }
+    if (added.length) {
+      const state = this.state(row.id)
+      // The game loads them by name, so the last name wins, and the winner is at the top here
+      state.order = [...[...added].sort().reverse(), ...state.order.filter((f) => !added.includes(f))]
+      this.keep(row.id, state)
+    }
+    return added
   }
 
   /** Takes in a file and says what it is, before anything in the world is changed */

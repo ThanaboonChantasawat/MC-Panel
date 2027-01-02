@@ -45,7 +45,7 @@ export interface FakeWeb {
 
 /** Stands in for Mojang, Paper, Fabric, Forge and Adoptium */
 /** Makes a .jar holding the given text files */
-export function fakeJar(files: Record<string, string>, encoding: BufferEncoding = 'utf8'): Buffer {
+export function fakeJar(files: Record<string, string | Buffer>, encoding: BufferEncoding = 'utf8'): Buffer {
   const dir = tempDir('jar')
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })

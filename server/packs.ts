@@ -159,7 +159,11 @@ export async function inspectPack(look: Look): Promise<PackFacts> {
 
 /** What is taken from a pack. The loader comes from its official site, and scripts are never needed */
 export function packTarget(root: string, name: string): string | null {
-  if (!name.startsWith(root)) return null
+  if (!name.startsWith(root)) {
+    // Some packs keep their datapacks beside the server folder instead of in it
+    const beside = /^(?:[^/]+\/)?data[-_ ]?packs?\/(.+)$/i.exec(name)?.[1]
+    return beside ? packTarget('', `datapacks/${beside}`) : null
+  }
   const n = name.slice(root.length)
   if (!n || /^(libraries|logs|crash-reports|versions|\.fabric|\.mixin\.out|__MACOSX)\//i.test(n) || /^eula\.txt$/i.test(n)) return null
   if (/^[^/]+\.(jar|bat|cmd|sh|ps1|exe|vbs|com|msi)$/i.test(n) || /\.(bat|cmd|ps1|exe|vbs|msi|com|scr|lnk)$/i.test(n)) return null

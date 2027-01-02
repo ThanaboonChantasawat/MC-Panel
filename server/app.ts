@@ -267,6 +267,8 @@ export async function buildApp(options: AppOptions) {
   })
 
   app.get<ById>('/api/servers/:id/datapacks', async (req) => manager.listDatapacks(req.params.id))
+  app.get<ById>('/api/servers/:id/loose-datapacks', async (req) => manager.looseDatapacks(req.params.id))
+  app.post<ById>('/api/servers/:id/loose-datapacks', async (req) => manager.addLooseDatapacks(req.params.id))
   app.put<ByFile>('/api/servers/:id/datapacks/:file', { bodyLimit: MAX_MOD_BYTES }, async (req) => {
     try {
       return await manager.addDatapack(req.params.id, req.params.file, fileBody(req))

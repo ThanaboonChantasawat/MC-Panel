@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import { hasPlugins, loaderOf } from '../shared/types.ts'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, Unneeded, WorldUpload, DatapackInfo, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, PastCrash, Slow, ToolsInfo } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, Unneeded, WorldUpload, DatapackInfo, LooseDatapack, FoundMod, FriendMod, ModUpdate, Template, Trial, Crash, PastCrash, Slow, ToolsInfo } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Commands } from './commands.ts'
 import { Players } from './players.ts'
@@ -633,6 +633,18 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     return this.packs.list(this.entry(id).row)
   }
 
+  async looseDatapacks(id: string): Promise<LooseDatapack[]> {
+    const { row } = this.entry(id)
+    return row.state === 'ready' ? this.packs.loose(row) : []
+  }
+
+  async addLooseDatapacks(id: string): Promise<{ added: string[] }> {
+    const entry = this.entry(id)
+    this.mustBeOff(entry)
+    await this.safety(entry, 'Before changing datapacks')
+    return { added: await this.run(entry, 'Adding the datapacks', () => this.packs.addLoose(entry.row)) }
+  }
+
   private packReady(entry: Entry, world: boolean) {
     if (entry.row.state !== 'ready') throw new UserError('This server is not ready yet.', 409)
     if (world && (entry.runner.alive || entry.preparing)) throw new UserError('This datapack changes the land. Stop the server first.', 409)
@@ -1206,6 +1218,8 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
         // The pack's own settings stay, except the ones that belong to this computer
         await setProperty(row.folder, 'server-port', String(row.port))
         await setProperty(row.folder, 'server-ip', '')
+        // Now, because packs that change the land only work on land that is not made yet. Ones that fail are shown under Datapacks
+        await this.packs.addLoose(row).catch((e) => entry.runner.say(`The datapacks of the Server Pack could not be added. ${messageOf(e)}`))
       } else await this.firstSettings(row, seed)
       row.state = 'ready'
       if (pack) {
