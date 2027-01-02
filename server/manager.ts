@@ -717,11 +717,12 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
 
   // Modrinth
 
-  async searchMods(id: string, q: string, what: What, offset: number): Promise<{ hits: FoundMod[]; total: number }> {
+  /** usable: leaves out mods that are only for the players' own game */
+  async searchMods(id: string, q: string, what: What, offset: number, usable = false): Promise<{ hits: FoundMod[]; total: number }> {
     const { row } = this.entry(id)
     const loaders = loadersOf(row, what)
     if (!loaders.length) throw new UserError('A Vanilla server cannot load mods. Datapacks work on it.', 409)
-    const found = await this.modrinth.search(q.trim().slice(0, 100), loaders, row.version, what, offset)
+    const found = await this.modrinth.search(q.trim().slice(0, 100), loaders, row.version, what, offset, usable && what === 'mod')
     if (what !== 'datapack') {
       const here = await projectsHere(this.modrinth, this.mods(id, what === 'plugin')).catch(() => new Map())
       for (const h of found.hits) h.installed = here.has(h.id)

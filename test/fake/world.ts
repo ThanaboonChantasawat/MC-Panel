@@ -106,7 +106,7 @@ export async function fakeWeb(): Promise<FakeWeb> {
   const posts: FakeWeb['posts'] = []
   const damage = new Set<string>()
   let url = ''
-  const json: Record<string, () => unknown> = {
+  const json: Record<string, (url: string) => unknown> = {
     '/mc/game/version_manifest_v2.json': () => ({
       versions: ['26.4.1', '26.2', '1.21.11', '1.21.1', '1.20.1', '1.18.2', '1.18.1', '1.12.2']
         .map((id) => ({ id, type: 'release', url: `${url}/v/${id}.json` }))
@@ -178,7 +178,10 @@ export async function fakeWeb(): Promise<FakeWeb> {
   files['/files/balm2.jar'] = newer
   json['/v2/version/v-balm2'] = balm2
   json['/users/profiles/minecraft/Notch_2'] = () => ({ id: '11111111222233334444555555555555', name: 'Notch_2' })
-  json['/v2/search'] = () => ({ hits: ['waystones', 'balm'].map(project), total_hits: 2 })
+  json['/v2/search'] = (asked) => {
+    const ids = ['waystones', 'balm', 'minimap'].filter((id) => !decodeURIComponent(asked).includes('server_side!=unsupported') || project(id).server_side !== 'unsupported')
+    return { hits: ids.map(project), total_hits: ids.length }
+  }
   const server = http.createServer(async (req, res) => {
     const [p, query] = req.url!.split('?') as [string, string | undefined]
     hits.push(p)
@@ -198,7 +201,7 @@ export async function fakeWeb(): Promise<FakeWeb> {
       return void res.end(JSON.stringify(Object.fromEntries([...Object.keys(projects).map(version), balm2()].filter((v) => asked.includes(v.files[0]!.hashes.sha1)).map((v) => [v.files[0]!.hashes.sha1, update && v.project_id === 'balm' ? balm2() : v]))))
     }
     const v = /^\/v\/(.+)\.json$/.exec(p)?.[1]
-    const data = v ? { downloads: { server: { url: `${url}/vanilla.jar`, sha1: hash('sha1', jar) } }, javaVersion: { majorVersion: 21 } } : json[p]?.()
+    const data = v ? { downloads: { server: { url: `${url}/vanilla.jar`, sha1: hash('sha1', jar) } }, javaVersion: { majorVersion: 21 } } : json[p]?.(req.url!)
     if (data) return void res.setHeader('Content-Type', 'application/json').end(JSON.stringify(data))
     const file = files[p]
     if (!file) return void res.writeHead(404).end()

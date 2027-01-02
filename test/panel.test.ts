@@ -737,8 +737,10 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     assert.match((await add('hates')).body.message, /Hates and Balm do not work together/)
     assert.equal((await add('serveronly')).status, 200)
     assert.ok(!readdirSync(path.join(s.folder, 'mods')).some((f) => f.endsWith('.part')))
-    const found = await p.client.call('GET', `/api/servers/${s.id}/modrinth?q=way`)
+    const found = await p.client.call('GET', `/api/servers/${s.id}/modrinth?q=way&usable=1`)
     assert.deepEqual(found.body.hits.map((h: { name: string; installed: boolean }) => [h.name, h.installed]), [['Waystones', true], ['Balm', true]])
+    // The one that is only for the players' own game shows up when it is asked for
+    assert.deepEqual((await p.client.call('GET', `/api/servers/${s.id}/modrinth?q=way`)).body.hits.map((h: { name: string; onServer: boolean }) => [h.name, h.onServer]), [['Waystones', true], ['Balm', true], ['Minimap', false]])
 
     const friends = (await p.client.call('GET', `/api/servers/${s.id}/friends`)).body as FriendMod[]
     assert.deepEqual(friends.map((f) => [f.name, f.include]), [['balm 1.0', true], ['serveronly 1.0', false], ['waystones 1.0', true]])

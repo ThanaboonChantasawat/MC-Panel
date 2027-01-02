@@ -61,8 +61,10 @@ export class Modrinth {
     this.url = `${url}/v2`
   }
 
-  async search(q: string, loaders: string[], game: string, what: What, offset: number): Promise<{ hits: FoundMod[]; total: number }> {
+  async search(q: string, loaders: string[], game: string, what: What, offset: number, serverOnly = false): Promise<{ hits: FoundMod[]; total: number }> {
     const facets = [loaders.map((l) => `categories:${l}`), [`versions:${game}`], [`project_type:${what === 'datapack' ? 'datapack' : loaders.includes('spigot') ? 'plugin' : 'mod'}`]]
+    // Asked of Modrinth and not sorted out here, so every page is full and the total is right
+    if (serverOnly) facets.push(['server_side!=unsupported'])
     const r = await getJson<{ hits: Hit[]; total_hits: number }>(`${this.url}/search?limit=20&offset=${offset}&index=${q ? 'relevance' : 'downloads'}&query=${encodeURIComponent(q)}&facets=${json(facets)}`)
     return {
       total: r.total_hits,

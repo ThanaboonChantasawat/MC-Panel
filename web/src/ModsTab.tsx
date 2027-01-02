@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
-import { MAX_MOD_BYTES, type ServerInfo } from '../../shared/types.ts'
+import { MAX_MOD_BYTES, type ModInfo, type ServerInfo } from '../../shared/types.ts'
 import { api } from './api.ts'
 import { DropBox } from './drop.tsx'
 import { bytes } from './format.ts'
@@ -16,6 +16,10 @@ interface Upload {
   state: 'waiting' | 'sending' | 'added' | 'failed'
   text: string
 }
+
+const SHOW = { all: 'All', on: 'On', off: 'Off', client: 'Only for the players’ own game' }
+type Show = keyof typeof SHOW
+const fits = (show: Show, m: ModInfo) => show === 'all' || (show === 'client' ? m.clientOnly : m.on === (show === 'on'))
 
 let nextKey = 0
 
@@ -75,7 +79,11 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
     }
   }
 
-  const shown = (mods.data ?? []).filter((m) => matches(search, m.name, m.file))
+  const [picked, setPicked] = useState<Show>('all')
+  const count = (s: Show) => (mods.data ?? []).filter((m) => fits(s, m)).length
+  // A choice that has become empty is gone from the row of buttons
+  const show = count(picked) ? picked : 'all'
+  const shown = (mods.data ?? []).filter((m) => fits(show, m) && matches(search, m.name, m.file))
 
   return (
     <div className="flex flex-col gap-6">
@@ -101,7 +109,12 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
       {!!mods.data?.length && (
         <section aria-label={plugins ? 'Plugins' : 'Mods'}>
           <SearchBox label={`Search these ${word}s`} value={search} onChange={setSearch} />
-          <p aria-live="polite" className="pt-3 pb-2 text-dim">{search.trim() && `${shown.length} found. `}{mods.data.filter((m) => m.on).length} on, {mods.data.filter((m) => !m.on).length} off</p>
+          <div role="group" aria-label="Which to show" className="flex flex-wrap gap-2 pt-3 pb-2">
+            {(Object.keys(SHOW) as Show[]).filter((s) => s === 'all' || count(s)).map((s) => (
+              <button key={s} type="button" aria-pressed={show === s} onClick={() => setPicked(s)} className="min-h-11 bg-side px-4 font-semibold text-dim aria-pressed:bg-raised aria-pressed:text-ink">{SHOW[s]} ({count(s)})</button>
+            ))}
+          </div>
+          <p aria-live="polite" className="pb-2 text-dim empty:hidden">{search.trim() && `${shown.length} found`}</p>
           <ul>
             {shown.map((m) => (
               <li key={m.file} className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-raised py-2.5">

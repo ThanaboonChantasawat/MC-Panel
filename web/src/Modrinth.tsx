@@ -11,7 +11,8 @@ export function FindOnModrinth({ server, what, word }: { server: ServerInfo; wha
   const client = useQueryClient()
   const [typed, setTyped] = useState('')
   const [asked, setAsked] = useState<{ q: string; offset: number } | null>(null)
-  const found = useQuery({ queryKey: ['find', server.id, what, asked], queryFn: () => api.findMods(server.id, what, asked!.q, asked!.offset), enabled: !!asked, placeholderData: keepPreviousData, staleTime: 60_000 })
+  const [usable, setUsable] = useState(what === 'mod')
+  const found = useQuery({ queryKey: ['find', server.id, what, asked, usable], queryFn: () => api.findMods(server.id, what, asked!.q, asked!.offset, usable), enabled: !!asked, placeholderData: keepPreviousData, staleTime: 60_000 })
   const add = useMutation({
     mutationFn: (m: { id: string; name: string }) => api.installFound(server.id, what, m.id),
     onSettled: () => Promise.all([client.invalidateQueries({ queryKey: [what === 'datapack' ? 'datapacks' : 'mods', server.id] }), client.invalidateQueries({ queryKey: ['find', server.id, what] }), client.invalidateQueries({ queryKey: ['friends', server.id] })]),
@@ -30,6 +31,12 @@ export function FindOnModrinth({ server, what, word }: { server: ServerInfo; wha
         <input type="search" aria-label={`Search ${word}s`} className="field mt-0 min-w-0 flex-[1_1_14rem]" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Leave empty for the most popular" />
         <Button type="submit" disabled={found.isFetching}>{found.isFetching ? 'Searching' : 'Search'}</Button>
       </form>
+      {what === 'mod' && (
+        <label className="flex min-h-11 cursor-pointer items-center gap-4 self-start">
+          <input type="checkbox" className="size-5.5 shrink-0 accent-play" checked={usable} onChange={(e) => { setUsable(e.target.checked); setAsked((now) => now && { ...now, offset: 0 }) }} />
+          Hide mods only for the players’ own game
+        </label>
+      )}
       <Problem>{found.error?.message ?? add.error?.message}</Problem>
       <p aria-live="polite" className="text-soft empty:hidden">{add.isPending ? (server.job?.text ?? `Adding ${add.variables.name}`) : add.data?.text}</p>
       {d && asked && (

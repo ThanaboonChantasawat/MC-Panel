@@ -254,8 +254,8 @@ export async function buildApp(options: AppOptions) {
     if (!SERVER_TYPES.includes(req.params.type)) throw new UserError('Unknown server type.', 404)
     return manager.modrinth.starter({ ...req.params, build: String(req.query.build ?? '') })
   })
-  app.get<ById & { Querystring: { q?: string; what?: string; offset?: string } }>('/api/servers/:id/modrinth', async (req) =>
-    manager.searchMods(req.params.id, String(req.query.q ?? ''), req.query.what === 'datapack' || req.query.what === 'plugin' ? req.query.what : 'mod', Math.min(Math.max(0, Number(req.query.offset) || 0), 1000)),
+  app.get<ById & { Querystring: { q?: string; what?: string; offset?: string; usable?: string } }>('/api/servers/:id/modrinth', async (req) =>
+    manager.searchMods(req.params.id, String(req.query.q ?? ''), req.query.what === 'datapack' || req.query.what === 'plugin' ? req.query.what : 'mod', Math.min(Math.max(0, Number(req.query.offset) || 0), 1000), req.query.usable === '1'),
   )
   app.post<ById & { Body: { project: string; what: 'mod' | 'plugin' | 'datapack' } }>('/api/servers/:id/modrinth', { schema: body({ project: text(1, 80), what: { enum: ['mod', 'plugin', 'datapack'] } }) }, async (req) =>
     manager.installFound(req.params.id, req.body.project, req.body.what),

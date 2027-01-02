@@ -67,7 +67,7 @@ export const api = {
   removeMod: (id: string, plugins: boolean, file: string) => call('DELETE', `/api/servers/${id}/mods/${encodeURIComponent(file)}${plugins ? '?in=plugins' : ''}`),
   starter: (type: string, version: string, build = '') => call<StarterMod[]>('GET', `/api/starter/${type}/${version}?build=${build}`),
   suggested: (id: string) => call<StarterMod[]>('GET', `/api/servers/${id}/suggested`),
-  findMods: (id: string, what: 'mod' | 'plugin' | 'datapack', q: string, offset: number) => call<{ hits: FoundMod[]; total: number }>('GET', `/api/servers/${id}/modrinth?what=${what}&offset=${offset}&q=${encodeURIComponent(q)}`),
+  findMods: (id: string, what: 'mod' | 'plugin' | 'datapack', q: string, offset: number, usable: boolean) => call<{ hits: FoundMod[]; total: number }>('GET', `/api/servers/${id}/modrinth?what=${what}&offset=${offset}${usable ? '&usable=1' : ''}&q=${encodeURIComponent(q)}`),
   installFound: (id: string, what: 'mod' | 'plugin' | 'datapack', project: string) => call<{ text: string }>('POST', `/api/servers/${id}/modrinth`, { what, project }),
   unneeded: (id: string) => call<Unneeded>('GET', `/api/servers/${id}/unneeded`),
   setMods: (id: string, files: string[], on: boolean) => call<{ files: string[] }>('POST', `/api/servers/${id}/unneeded`, { files, on }),
