@@ -260,6 +260,7 @@ export async function buildApp(options: AppOptions) {
   app.post<ById & { Body: { project: string; what: 'mod' | 'plugin' | 'datapack' } }>('/api/servers/:id/modrinth', { schema: body({ project: text(1, 80), what: { enum: ['mod', 'plugin', 'datapack'] } }) }, async (req) =>
     manager.installFound(req.params.id, req.body.project, req.body.what),
   )
+  app.get<ById>('/api/servers/:id/suggested', async (req) => manager.suggested(req.params.id))
   app.get<ById>('/api/servers/:id/unneeded', async (req) => manager.unneeded(req.params.id))
   app.post<ById & { Body: { files: string[]; on: boolean } }>('/api/servers/:id/unneeded', { schema: body({ files: { type: 'array', minItems: 1, maxItems: 1000, uniqueItems: true, items: text(1, 200) }, on: { type: 'boolean' } }) }, async (req) =>
     manager.setMods(req.params.id, req.body.files, req.body.on),

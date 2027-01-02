@@ -6,7 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Readable } from 'node:stream'
 import { hasPlugins, loaderOf } from '../shared/types.ts'
-import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, Unneeded, WorldUpload, DatapackInfo, LooseDatapack, FoundMod, FriendMod, ModUpdate, Report, Template, Trial, Crash, PastCrash, Slow, ToolsInfo } from '../shared/types.ts'
+import type { BackupInfo, BackupPlan, Backups as BackupList, Machine, NewServer, ServerInfo, TrashInfo, Unneeded, WorldUpload, DatapackInfo, LooseDatapack, FoundMod, FriendMod, ModUpdate, Report, Template, Trial, Crash, PastCrash, Slow, StarterMod, ToolsInfo } from '../shared/types.ts'
 import { ASIDE, Backups, levelName, move, worldFolders, type Step } from './backups.ts'
 import { Commands } from './commands.ts'
 import { Players } from './players.ts'
@@ -22,7 +22,7 @@ import { checkConnection, findSlow, presets, PROPS, space } from './tools.ts'
 import { Copies } from './copies.ts'
 import { Configs } from './configs.ts'
 import { friendMods, friendsReadme, installMod, projectsHere, stillNeeded, unneededMods } from './addons.ts'
-import { loadersOf, Modrinth, type What } from './modrinth.ts'
+import { loadersOf, Modrinth, notHere, type What } from './modrinth.ts'
 import { Datapacks } from './datapacks.ts'
 import { Alerts } from './alerts.ts'
 import type { Db, ServerRow } from './db.ts'
@@ -794,6 +794,13 @@ export class Manager extends EventEmitter<{ change: [ServerInfo]; gone: [string]
     runner.say('It also fails without the starter set, so that is not the cause. The set is on again.')
     if (problem) runner.problem = problem
     this.changed(entry)
+  }
+
+  /** Starter mods that have a build for this server and are not in it, turned off or not */
+  async suggested(id: string): Promise<StarterMod[]> {
+    const { row } = this.entry(id)
+    if (row.type === 'vanilla') return []
+    return notHere((await this.modrinth.starter(row)).filter((s) => s.available), await this.mods(id).known())
   }
 
   async unneeded(id: string): Promise<Unneeded> {

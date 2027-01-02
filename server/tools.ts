@@ -3,6 +3,7 @@ import { readFile, rm } from 'node:fs/promises'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { notHere } from './modrinth.ts'
 import { loaderOf, type Advice, type Check, type Preset, type PresetRow, type Slow, type SpaceInfo } from '../shared/types.ts'
 import { levelName, worldFolders } from './backups.ts'
 import type { Db, ServerRow } from './db.ts'
@@ -30,16 +31,15 @@ interface Plan {
 export const PROPS: Record<string, string> = { view: 'view-distance', simulation: 'simulation-distance', compression: 'network-compression-threshold', inviteOnly: 'white-list', flight: 'allow-flight' }
 
 /** Read each time, so the owner can change the numbers without a restart */
-export async function presets(row: ServerRow, mods: Mods | null, starters: { slug: string; name: string }[], limitGb: number): Promise<Preset[]> {
+export async function presets(row: ServerRow, mods: Mods | null, starters: { slug: string; id: string; name: string }[], limitGb: number): Promise<Preset[]> {
   let plans: Record<string, Plan>
   try {
     plans = JSON.parse(await readFile(path.join(import.meta.dirname, 'presets.json'), 'utf8'))
   } catch {
     throw new UserError('server/presets.json could not be read. Check its commas and quotes.')
   }
-  const list = mods ? (await mods.list()).filter((m) => m.on) : []
-  const plain = (s: string) => s.toLowerCase().replace(/\(.*\)|[^a-z0-9]/g, '')
-  const missing = starters.filter((s) => !list.some((m) => plain(m.name).startsWith(plain(s.name))))
+  const list = mods ? (await mods.known()).filter((m) => m.on) : []
+  const missing = notHere(starters, list)
   const get = (k: string, or: string) => readProperty(row.folder, k).then((v) => v || or)
   const now = { view: await get('view-distance', '10'), simulation: await get('simulation-distance', '10'), compression: await get('network-compression-threshold', '256'), inviteOnly: await get('white-list', 'false'), flight: await get('allow-flight', 'false') }
   const size = list.length > 100 ? 'big' : list.length > 15 || ['forge', 'neoforge'].includes(loaderOf(row)) ? 'some' : 'small'

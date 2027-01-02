@@ -236,6 +236,8 @@ export interface FoundMod {
 }
 export interface StarterMod {
   slug: string
+  /** What the mod calls itself inside its file */
+  id: string
   name: string
   why: string
   ticked: boolean

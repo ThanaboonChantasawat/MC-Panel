@@ -130,7 +130,7 @@ export class Modrinth {
     const failed: unknown[] = []
     const list = await Promise.all(all.map(async (s): Promise<StarterMod> => {
       const v = await this.best(s.slug, loadersOf(server), version).catch((e) => (failed.push(e), null))
-      return { slug: s.slug, name: s.name, why: s.why, ticked: s.ticked && !!v, available: !!v }
+      return { slug: s.slug, id: s.id ?? s.slug, name: s.name, why: s.why, ticked: s.ticked && !!v, available: !!v }
     }))
     if (failed.length && failed.length === all.length) throw failed[0]
     if (!failed.length) this.starters.set(key, { at: Date.now(), list })
@@ -140,12 +140,19 @@ export class Modrinth {
 
 interface Starter {
   slug: string
+  /** What the mod calls itself inside its file, when that is not the slug */
+  id?: string
   name: string
   why: string
   ticked: boolean
   /** Friends need it in their own game too */
   friends?: boolean
 }
+const plain = (s: string) => s.toLowerCase().replace(/\(.*\)|[^a-z0-9]/g, '')
+/** The ones that are not here. The ID decides, because C2ME calls itself Concurrent Chunk Management Engine. The name is for files that say no ID */
+export const notHere = <T extends { id: string; name: string }>(starters: T[], mods: { name: string; ids: string[] }[]): T[] =>
+  starters.filter((s) => !mods.some((m) => m.ids.includes(s.id) || plain(m.name).startsWith(plain(s.name))))
+
 /** Read each time, so the owner can change the file without a restart */
 export async function starterList(type: ServerType): Promise<Starter[]> {
   try {

@@ -60,15 +60,17 @@ export function FindOnModrinth({ server, what, word }: { server: ServerInfo; wha
 }
 
 /** The starter set, for a server that was made without it */
-export function Suggested({ server, installed }: { server: ServerInfo; installed: string[] }) {
+export function Suggested({ server }: { server: ServerInfo }) {
   const client = useQueryClient()
-  const list = useQuery({ queryKey: ['starter', server.type, server.loader, server.version], queryFn: () => api.starter(server.type, server.version, server.loader), staleTime: 600_000, retry: false })
+  const list = useQuery({
+    // Under the key of the mods, so it is asked again when they change
+    queryKey: ['mods', server.id, 'suggested'], queryFn: () => api.suggested(server.id), staleTime: 600_000, retry: false,
+  })
   const add = useMutation({
     mutationFn: (slug: string) => api.installFound(server.id, 'mod', slug),
     onSettled: () => Promise.all([client.invalidateQueries({ queryKey: ['mods', server.id] }), client.invalidateQueries({ queryKey: ['friends', server.id] })]),
   })
-  const plain = (s: string) => s.toLowerCase().replace(/\(.*\)|[^a-z0-9]/g, '')
-  const missing = (list.data ?? []).filter((s) => s.available && !installed.some((n) => plain(n).startsWith(plain(s.name))))
+  const missing = list.data ?? []
   if (!missing.length) return null
   return (
     <section className="flex flex-col gap-3 border-t border-raised pt-6">

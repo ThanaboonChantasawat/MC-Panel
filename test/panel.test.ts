@@ -698,6 +698,13 @@ describe('servers', { skip: !canRun && 'needs a JDK' }, () => {
     const mods = async () => ((await p.client.call('GET', `/api/servers/${s.id}/mods`)).body as ModInfo[]).map((m) => `${m.name}${m.on ? '' : ' off'}`)
     for (let i = 0; i < 100 && (await p.client.server(s.id))!.job; i++) await new Promise((r) => setTimeout(r, 50))
     assert.deepEqual(await mods(), ['chunky'], 'one has no build and one arrived damaged, but the server was made')
+    const good = async () => ((await p.client.call('GET', `/api/servers/${s.id}/suggested`)).body as StarterMod[]).map((m) => m.slug)
+    assert.deepEqual(await good(), ['ferrite-core'])
+    // Known by its ID, whatever it calls itself, and also while it is off
+    const odd = path.join((await p.client.server(s.id))!.folder, 'mods', 'odd.jar.disabled')
+    writeFileSync(odd, fakeJar({ 'META-INF/mods.toml': '[[mods]]\nmodId="ferritecore"\ndisplayName="Memory Thing"\n' }))
+    assert.deepEqual(await good(), [])
+    rmSync(odd)
     const said = p.panel.manager.runner(s.id).lines.map((l) => l.text).join('\n')
     assert.match(said, /spark was left out\. Spark has no build for Forge 1\.21\.1/)
     assert.match(said, /ferrite-core was left out\. The downloaded file was damaged/)

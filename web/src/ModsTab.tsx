@@ -32,7 +32,7 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
   const [search, setSearch] = useState('')
   const line = useRef<Promise<void>>(Promise.resolve())
 
-  const refresh = () => client.invalidateQueries({ queryKey: key })
+  const refresh = () => client.invalidateQueries({ queryKey: ['mods', server.id] })
   const flip = useMutation({
     mutationFn: (m: { file: string; name: string; on: boolean }) => api.setMod(server.id, both, m.file, m.on),
     onSuccess: (r, m) => setNote(r.turnedOff.length ? `${m.name} is on. ${r.turnedOff.join(', ')} was turned off, because it is the same ${word}.` : ''),
@@ -140,7 +140,7 @@ export function ModsTab({ server, both = false }: { server: ServerInfo; both?: b
         </section>
       )}
       {!plugins && !!mods.data?.some((m) => m.on) && <UnneededMods server={server} />}
-      {mods.data && !both && <Suggested server={server} installed={mods.data.map((m) => m.name)} />}
+      {mods.data && !both && <Suggested server={server} />}
       <FindOnModrinth server={server} what={both ? 'plugin' : 'mod'} word={word} />
       <p className="text-dim">
         {plugins
